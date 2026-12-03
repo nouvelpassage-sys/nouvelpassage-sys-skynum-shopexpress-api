@@ -21,7 +21,7 @@ export function createNightRuntime({ config, dataDir, telegram, store, contentCl
   if (config.mode === 'collect') return { queue, worker: null };
   if (!contentClient || !imageStorage?.configured || !photoStudio) throw new Error('Night content requires configured AI and image storage');
   if (config.mode === 'publish' && !salesBox.canWrite()) throw new Error('Night publication requires SalesBox writes enabled');
-  const prepare = createNightPreparation({telegram,store,contentClient,imageStorage,photoStudio,now,publicationAllowed});
+  const prepare = createNightPreparation({dataDir,telegram,store,contentClient,imageStorage,photoStudio,now,publicationAllowed});
   const adapters = config.mode === 'publish' ? {
     salesbox: createNightSalesBoxAdapter({client:salesBox,store,queue,now,publicationAllowed})
   } : {};

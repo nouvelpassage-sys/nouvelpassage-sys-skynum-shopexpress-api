@@ -296,14 +296,14 @@ test('original JPG documents join albums and bind reply prices across restart', 
   assert.equal(job.messages[501].photo.fileId,'original-jpg');
   assert.equal(Object.keys(job.messages).length,3);
 });
-test('HEIC and oversized originals remain durable review jobs, never thumbnails',async(t)=>{
+test('HEIC originals queue for conversion while oversized files remain held',async(t)=>{
   const queue=await fixture(t);
   for(const [id,name,size] of [[601,'IMG_1150.HEIC',2500000],[602,'huge.jpg',13000000]]) {
     await queue.ingest(message(id,{document:{file_id:`original-${id}`,file_unique_id:`doc-${id}`,file_name:name,mime_type:name.endsWith('HEIC')?'image/heic':'image/jpeg',file_size:size,thumbnail:{file_id:'tiny'}},caption:'3500 грн'}));
   }
-  for(const job of await jobs(queue)) {
-    assert.equal(job.status,'draft');
-    assert.equal(job.hold,'image-file-needs-review');
+  for(const [index,job] of (await jobs(queue)).entries()) {
+    assert.equal(job.status,index === 0 ? 'queued' : 'draft');
+    assert.equal(job.hold,index === 0 ? undefined : 'image-file-needs-review');
     assert.ok(Object.values(job.messages)[0].photo.fileId.startsWith('original-'));
   }
   await queue.ingest(message(603,{document:{file_id:'pdf',file_name:'invoice.pdf',mime_type:'application/pdf'},caption:'5000 грн'}));
