@@ -106,3 +106,9 @@ test('all-day policy prepares a reviewed product during daytime', async () => {
   assert.equal(result.ready,true);
   assert.deepEqual(fixture.counts(),{uploads:1,requests:1});
 });
+
+test('invalid HEIC cannot reach paid generation or upload', async () => {
+  const fixture = setup({ telegram: {getFileImage:async()=>({bytes:Buffer.from('0000ftypheic0000invalid')})} });
+  await assert.rejects(fixture.prepare(job));
+  assert.deepEqual(fixture.counts(),{uploads:0,requests:0});
+});

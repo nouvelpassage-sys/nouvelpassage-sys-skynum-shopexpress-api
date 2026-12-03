@@ -113,7 +113,7 @@ export class NightContentQueue {
       // Never substitute a document thumbnail: it may be cropped or too small.
       if (photos.some(({photo}) => photo.document && (
         Number(photo.fileSize) > 12 * 1024 * 1024 ||
-        !(/\.(jpe?g|png)$/i.test(photo.fileName ?? '') && ['image/jpeg', 'image/png', 'application/octet-stream', undefined].includes(photo.mimeType))
+        !(/\.(jpe?g|png|heic|heif)$/i.test(photo.fileName ?? '') && ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'application/octet-stream', undefined].includes(photo.mimeType))
       ))) job.hold = 'image-file-needs-review';
       const texts = Object.values(job.messages).map((item) => item.text);
       const prices = texts.map(explicitPrice).filter((price) => price !== null);

@@ -1,3 +1,4 @@
+import { normalizeGroupImage } from './normalizeGroupImage.js';
 import { createHash } from 'node:crypto';
 import { createProductDraft } from './contentGenerator.js';
 import { validateProductDraft } from './productDraftQuality.js';
@@ -6,7 +7,7 @@ import { isKyivNight } from './nightContentQueue.js';
 
 // The private-chat generator remains unchanged; this wrapper adds silent,
 // fail-closed review for unattended work and never retries a paid generation.
-export function createNightPreparation({ telegram, contentClient, imageStorage, store, photoStudio, publicationAllowed = isKyivNight, now = () => new Date() }) {
+export function createNightPreparation({ dataDir, telegram, contentClient, imageStorage, store, photoStudio, publicationAllowed = isKyivNight, now = () => new Date() }) {
   return async (job) => {
     if (!publicationAllowed(now())) throw new Error('Outside publication window');
     if (!contentClient || !imageStorage?.configured || !photoStudio) throw new Error('Night preparation dependencies unavailable');
@@ -15,7 +16,7 @@ export function createNightPreparation({ telegram, contentClient, imageStorage, 
     if (!photos.length || !(job.price > 0)) return { ready: false, reason: 'missing-photo-or-price' };
     if (photos.length > 2) return { ready: false, reason: 'album-needs-photo-selection' };
     const images = [];
-    for (const message of photos) images.push(await telegram.getFileImage(message.photo.fileId, { timeoutMs: 20000 }));
+    for (const message of photos) images.push(await normalizeGroupImage(await telegram.getFileImage(message.photo.fileId, { timeoutMs: 20000 }), { dataDir }));
     // Decode before any paid AI request, including both candidate originals.
     const fingerprints = images.map((item) => fingerprintPhoto(item.bytes));
     let photo = photos[0].photo;
@@ -46,6 +47,7 @@ export function createNightPreparation({ telegram, contentClient, imageStorage, 
     draft.sourceGroupJobId = job.id;
     draft.sourcePhotoUniqueId = photo.uniqueId;
     draft.sourceImageSha256 = createHash('sha256').update(image.bytes).digest('hex');
+    if (image.conversion) draft.sourceImageConversion = image.conversion;
     draft.sourcePhotoFingerprint = fingerprints[validSelection ? selected : 0];
     draft.nightPhotoAudit = audit;
     draft.qualityIssues = validateProductDraft(draft);

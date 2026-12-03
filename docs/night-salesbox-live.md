@@ -84,3 +84,11 @@ Night preparation now requires NightPhotoStudio. It uses the exact Minimal White
 The original remains the source for copy and duplicate recognition. A single image edit and a separate original/output vision comparison precede upload. Any missing/uncertain/failed review holds the draft. Both original and processed fingerprints are compared against catalog images. Files are stored under night-content/studio/<source+profile+review hash> with durable claim-before-request and checksummed cached result. Interrupted or unknown paid requests require review, never automatic retry. Existing private-chat image handling is unchanged. Collect mode spends no image API calls.
 
 138 Node 18.20.5 tests passed. AI preservation is a probabilistic check, not a guarantee. The image API credit grant and real-photo output have not yet been verified. No new provider, subscription, polling process, or public endpoint is introduced.
+
+## 2026-12-03: HEIC normalization
+
+Group HEIC/HEIF documents are admitted under the existing 12 MiB limit. Before paid AI requests, HEIC signature detection routes single images through heic-decode 2.1.0 in a child process (60 second timeout, 384 MiB V8 heap limit). Images above 16 MP, multiple images, malformed files and conversion failures require review. JPEG quality is 95; the existing fingerprint decoder verifies the output. Original bytes are retained at night-content/originals/<sha256>/original.heic and converted-v1.jpg is cached. The draft records conversion provenance. This is format conversion, not an AI edit.
+
+JPG/PNG and private-chat processing are unchanged. MOV remains unsupported. Existing held jobs are not automatically released; albums above two photos still require selection. Conversion does not backfill Telegram history or establish group intake.
+
+Validation: 159 tests passed on Node 18.20.5; real local IMG_1780.HEIC converted to a 1,598,909-byte JPEG, original-byte equality and cached output equality verified. This local filename alone does not identify the December 2 Telegram composition. No paid API calls or product writes in this trial. There are no lint, type-check or build scripts in this repository.
