@@ -1,4 +1,5 @@
 import { selectSalesBoxCharacteristics } from "./salesBoxCharacteristics.js";
+import { readNightCatalog } from "./nightSalesBoxCatalog.js";
 
 export class SalesBoxClient {
   constructor({
@@ -119,6 +120,14 @@ export class SalesBoxClient {
       pageSize: String(pageSize)
     });
     return this.getJson(`offers/filter?${params.toString()}`);
+  }
+
+  async getCatalogNames() {
+    const offers = await readNightCatalog(this);
+    return [...new Set(offers.flatMap(offer => [
+      offer.name,
+      ...(Array.isArray(offer.names) ? offer.names.map(item => item.name) : [])
+    ]).filter(name => typeof name === "string" && name.trim()).map(name => name.trim()))];
   }
 
   async getJson(path) {

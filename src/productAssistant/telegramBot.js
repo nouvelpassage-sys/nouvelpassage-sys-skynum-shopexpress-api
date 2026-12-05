@@ -238,6 +238,7 @@ export class ProductAssistantBot {
     let draft;
     try {
       draft = await createProductDraft({
+        store: this.store,
         text,
         photoFileId,
         imageDataUrl,
@@ -248,6 +249,7 @@ export class ProductAssistantBot {
       if (this.contentClient) {
         await this.telegram.sendMessage(chatId, getAiFailureMessage(error));
         draft = await createProductDraft({
+          store: this.store,
           text,
           photoFileId,
           openAiClient: null
@@ -400,6 +402,7 @@ export class ProductAssistantBot {
     let draft;
     try {
       draft = await createProductDraft({
+        store: this.store,
         text: previousDraft.sourceText,
         photoFileId: previousDraft.photoFileId,
         imageDataUrl,
@@ -412,6 +415,7 @@ export class ProductAssistantBot {
       console.error(error);
       await this.telegram.sendMessage(chatId, getAiFailureMessage(error));
       draft = await createProductDraft({
+        store: this.store,
         text: previousDraft.sourceText,
         photoFileId: previousDraft.photoFileId,
         openAiClient: null,

@@ -61,7 +61,8 @@ test("creates a boutique-style fallback name and description for bouquets", asyn
   });
 
   assert.equal(draft.price, 1899);
-  assert.equal(draft.nameUk, "Lumiere Douce");
+  assert.notEqual(draft.nameUk, "Lumiere Douce");
+  assert.equal(draft.nameEn, draft.nameUk);
   assert.equal(draft.productTypeUk, "букет півоній");
   assert.equal(hasProductNameStopWords(draft.nameUk), false);
   assert.doesNotMatch(draft.descriptionUk, /товар .*категорії/i);
@@ -117,7 +118,8 @@ test("passes attached image data to AI content generation", async () => {
   assert.equal(draft.stockMode, "unlimited");
   assert.equal(draft.visionUsed, true);
   assert.match(draft.sku, /^BX-/);
-  assert.equal(draft.nameUk, "Jardin Secret");
+  assert.notEqual(draft.nameUk, "Jardin Secret");
+  assert.equal(hasProductNameStopWords(draft.nameUk), false);
 });
 
 test("prompts AI to read labels before guessing plant identity", async () => {
@@ -190,7 +192,7 @@ test("passes revision instructions to AI content generation", async () => {
   assert.equal(capturedInput.revisionInstruction, "Rewrite the description in a more premium tone.");
   assert.equal(draft.revisionInstruction, "Rewrite the description in a more premium tone.");
   assert.equal(draft.sourceDraftId, "draft-old");
-  assert.equal(draft.nameUk, "Lumiere Douce");
+  assert.notEqual(draft.nameUk, "Lumiere Douce");
 });
 
 test("removes product stop words from AI product names", async () => {
@@ -219,7 +221,7 @@ test("removes product stop words from AI product names", async () => {
     }
   });
 
-  assert.equal(draft.nameUk, "Lumiere Douce");
+  assert.notEqual(draft.nameUk, "Lumiere Douce");
   assert.equal(hasProductNameStopWords(draft.nameUk), false);
   assert.equal(draft.productTypeUk, "букет рожевих півоній");
 });

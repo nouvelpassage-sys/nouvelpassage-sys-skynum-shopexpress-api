@@ -25,6 +25,8 @@ export function createNightPreparation({ dataDir, telegram, contentClient, image
     if (!publicationAllowed(now())) throw new Error('Outside publication window');
     let audit;
     const draft = await createProductDraft({
+      store,
+      draftId: `night-${createHash('sha256').update(job.id).digest('hex').slice(0,24)}`,
       text: `${job.price} грн\n${Object.values(job.messages).map((message) => message.text).join('\n')}`,
       photoFileId: photo.fileId,
       imageDataUrl: image.dataUrl,
@@ -39,7 +41,6 @@ export function createNightPreparation({ dataDir, telegram, contentClient, image
     const validSelection = Number.isInteger(selected) && selected >= 0 && selected < images.length;
     if (validSelection) { image = images[selected]; photo = photos[selected].photo; }
     draft.photoFileId = photo.fileId;
-    draft.id = `night-${createHash('sha256').update(job.id).digest('hex').slice(0,24)}`;
     draft.price = job.price;
     if (!/замін/iu.test(draft.descriptionUk ?? '')) {
       draft.descriptionUk = `${draft.descriptionUk ?? ''} Можлива заміна окремих квітів зі збереженням стилю та палітри.`.trim();

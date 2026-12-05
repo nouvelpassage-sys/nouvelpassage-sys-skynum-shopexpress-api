@@ -112,12 +112,14 @@ if (!config.telegramToken) {
 startHealthServer();
 
 const telegram = new JsonApiClient({ apiBaseUrl: config.telegramApiBaseUrl, token: config.telegramToken });
-const store = new DraftStore(config.dataDir);
+const salesBox = new SalesBoxClient(config.salesBox);
+const store = new DraftStore(config.dataDir, {
+  fetchCatalogNames: config.salesBox.apiToken ? () => salesBox.getCatalogNames() : undefined
+});
 const contentClient = config.openAiApiKey
   ? new OpenAiContentClient({ apiKey: config.openAiApiKey, model: config.openAiModel,
       getExistingCards: async () => [...await readNightCatalog(salesBox), ...await store.list({ limit: Infinity })] }) : null;
 const imageStorage = createImageStorage(config.imageStorage);
-const salesBox = new SalesBoxClient(config.salesBox);
 const night = createNightRuntime({ config: readNightConfig(), dataDir: config.dataDir,
   telegram, store, contentClient, imageStorage, salesBox,
   photoStudio: new NightPhotoStudio({apiKey: config.openAiApiKey, reviewModel: config.openAiModel, dataDir: config.dataDir, publicationAllowed}) });
