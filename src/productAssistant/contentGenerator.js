@@ -2,6 +2,8 @@ import { improveShortDescription } from "./copyQuality.js";
 import { detectCategory, getCategoryRule, resolveCategoryRule } from "./catalogRules.js";
 import { validateProductDraft } from "./productDraftQuality.js";
 import { hasProductNameStopWords as policyHasProductNameStopWords } from "./productCardPolicy.js";
+import { randomNamingDirection } from "./bouquetNames.js";
+import { reserveBouquetName, replaceProductNames } from "./productNames.js";
 
 export function parseProductMessage(text) {
   const raw = String(text ?? "").trim();
@@ -30,8 +32,16 @@ export async function createProductDraft({
   openAiClient,
   sourceCategory,
   revisionInstruction,
-  sourceDraftId
+  sourceDraftId,
+  store,
+  usedNames = [],
+  draftId
 }) {
+  const id = draftId ?? createDraftId();
+  const history = [...new Set([...(await store?.getUsedNames?.() ?? []), ...usedNames])];
+  const finish = async copy => normalizeDraft({
+    ...await reserveBouquetName(copy, { id, store, history }), id
+  });
   const parsed = parseProductMessage(text);
   const baseName = parsed.titleSeed || "Новий товар Nouvel Amour";
   const sourceCategoryRule = getCategoryRule(sourceCategory);
@@ -48,6 +58,8 @@ export async function createProductDraft({
       hasImage: Boolean(imageDataUrl || parsed.imageUrl),
       imageDataUrl,
       imageUrl: parsed.imageUrl,
+      existingNames: history.slice(-40),
+      namingDirection: randomNamingDirection(),
       revisionInstruction
     });
     const generatedCategoryRule = sourceCategoryRule
@@ -67,8 +79,8 @@ export async function createProductDraft({
     const nameUk = generated.editorialVersion === 2 ? cleanProductHint(generated.nameUk) : sanitizeCreativeProductName(generated.nameUk, generatedCategoryRule.category);
     const nameEn = generated.editorialVersion === 2 ? cleanProductHint(generated.nameEn) : sanitizeCreativeProductName(generated.nameEn || buildFallbackNameEn(nameUk), generatedCategoryRule.category);
 
-    return normalizeDraft({
-      ...generated,
+    return finish({
+      ...replaceProductNames(generated, nameUk, nameEn),
       nameUk,
       nameEn,
       productTypeUk,
@@ -90,7 +102,7 @@ export async function createProductDraft({
     });
   }
 
-  return normalizeDraft({
+  return finish({
     nameUk: fallbackNameUk,
     nameEn: buildFallbackNameEn(fallbackNameUk),
     productTypeUk: inferProductTypeUk(baseName, categoryRule.category),
@@ -122,7 +134,7 @@ function normalizeDraft(draft) {
     editorialVersion: draft.editorialVersion,
     editorialIssues: draft.editorialIssues,
     visualEvidence: draft.visualEvidence,
-    id: createDraftId(),
+    id: draft.id,
     status: "draft",
     createdAt: new Date().toISOString(),
     sourceText: draft.sourceText,

@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import jpeg from 'jpeg-js';
 import { createNightPreparation } from '../src/productAssistant/nightPreparation.js';
+import { DraftStore } from '../src/productAssistant/draftStore.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const pixels = Buffer.from(Array.from({length: 64*64*4}, (_,i) => i % 256));
 const bytes = jpeg.encode({data:pixels,width:64,height:64},80).data;
 const night = () => new Date('2026-11-21T21:30:00Z');
@@ -111,4 +115,20 @@ test('invalid HEIC cannot reach paid generation or upload', async () => {
   const fixture = setup({ telegram: {getFileImage:async()=>({bytes:Buffer.from('0000ftypheic0000invalid')})} });
   await assert.rejects(fixture.prepare(job));
   assert.deepEqual(fixture.counts(),{uploads:0,requests:0});
+});
+
+test('scheduled cards reserve their permanent ID and cannot reuse a private-chat title', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'night-names-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const store = new DraftStore(dataDir);
+  const title = 'Les escaliers dérobés';
+  await store.save({ id: 'private-card', category: 'Букети', nameUk: title });
+  const fixture = setup({ store, contentClient: { generateProductContent: async () => ({ ...generated, nameUk: title, nameEn: title }) } });
+  const result = await fixture.prepare(job);
+  assert.equal(result.ready, true);
+  assert.match(result.draftId, /^night-[a-f0-9]{24}$/);
+  assert.notEqual(result.draft.nameUk, title);
+  assert.equal((await store.get(result.draftId)).nameUk, result.draft.nameUk);
+  assert.equal(await store.tryReserveName(result.draft.nameUk, result.draftId), true);
+  assert.equal(await new DraftStore(dataDir).tryReserveName(result.draft.nameUk, 'another'), false);
 });

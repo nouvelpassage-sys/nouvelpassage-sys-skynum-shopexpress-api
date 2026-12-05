@@ -1,4 +1,5 @@
 // Editorial checks reject weak output; they never manufacture replacement copy.
+import { NAME_REVIEW_ISSUE, replaceProductNames } from './productNames.js';
 export function normalizedCopy(value) {
   return String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
@@ -12,7 +13,7 @@ export function reviewEditorialContent(generated, existing = []) {
   const candidates = [generated.nameUk, ...(generated.nameCandidates ?? [])].filter(x => typeof x === 'string' && x.trim().length >= 5);
   const selected = candidates.find(name => !names.some(old => normalizedCopy(old) === normalizedCopy(name) || overlap(old, name) >= 0.8));
   const issues = [];
-  if (!selected) issues.push('Назва повторює каталог або немає придатного варіанта.');
+  if (!selected) issues.push(NAME_REVIEW_ISSUE);
   const description = String(generated.descriptionUk ?? '').trim();
   if (description.length < 100 || description.length > 1200) issues.push('Потрібен змістовний стислий опис конкретної роботи.');
   const body = description.replace(/Можлива заміна[^.]*\./giu, '').trim();
@@ -23,7 +24,6 @@ export function reviewEditorialContent(generated, existing = []) {
   const facts = generated.visualEvidence;
   if (!facts || !Array.isArray(facts.flowers) || !Array.isArray(facts.colors) || !Array.isArray(facts.uncertain) || !facts.productForm) issues.push('Немає структурованого розпізнавання фото.');
   if (facts?.flowers?.some(x => !x.nameUk || !['high', 'uncertain'].includes(x.confidence))) issues.push('Не визначено впевненість розпізнавання квітів.');
-  const seoTitleUk = selected && selected !== generated.nameUk ? `${selected} — Nouvel Amour`.slice(0, 60) : generated.seoTitleUk;
-  return {...generated, seoTitleUk, nameUk: selected ?? generated.nameUk, nameEn: selected ?? generated.nameEn,
+  return {...(selected ? replaceProductNames(generated, selected) : generated),
     editorialVersion: 2, editorialIssues: issues};
 }

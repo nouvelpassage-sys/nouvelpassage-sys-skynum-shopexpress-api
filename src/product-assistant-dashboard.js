@@ -24,11 +24,13 @@ const rootDir = join(__dirname, "..");
 const staticDir = join(rootDir, "public", "product-assistant-dashboard");
 
 const config = readBotConfig();
-const store = new DraftStore(config.dataDir);
+const salesBox = new SalesBoxClient(config.salesBox);
+const store = new DraftStore(config.dataDir, {
+  fetchCatalogNames: config.salesBox.apiToken ? () => salesBox.getCatalogNames() : undefined
+});
 const contentClient = config.openAiApiKey
   ? new OpenAiContentClient({ apiKey: config.openAiApiKey, model: config.openAiModel })
   : null;
-const salesBox = new SalesBoxClient(config.salesBox);
 const shopExpress = createShopExpressPublisher(config.shopExpress);
 const imageStorage = createImageStorage(config.imageStorage);
 const execFileAsync = promisify(execFile);
@@ -173,6 +175,7 @@ async function handleApi(request, response) {
     }
 
     const draft = await createProductDraft({
+      store,
       text,
       imageDataUrl: body.imageDataUrl,
       sourceCategory: body.sourceCategory,
@@ -441,6 +444,7 @@ async function createRevisedDraft(sourceDraft, body) {
   const instruction = String(body.revisionInstruction ?? "").trim() || "Перепиши картку краще, преміально і природно.";
   const sourceText = buildRevisionSourceText(sourceDraft);
   const revised = await createProductDraft({
+    store,
     text: sourceText,
     sourceCategory: sourceDraft.category,
     revisionInstruction: instruction,
