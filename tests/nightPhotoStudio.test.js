@@ -29,3 +29,20 @@ test('daytime does not call paid API',async()=>{
  let calls=0;const studio=new NightPhotoStudio({apiKey:'x',reviewModel:'x',dataDir:'/unused',now:()=>new Date('2026-11-21T10:00:00Z'),fetchImpl:async()=>{calls++}});
  await assert.rejects(studio.process(image));assert.equal(calls,0);
 });
+test('story exception is scoped and a stored image can be re-reviewed without another edit',async()=>{
+ const dataDir=await mkdtemp(join(tmpdir(),'story-review-')); let edits=0,reviews=0;
+ const opts={apiKey:'test',reviewModel:'test',dataDir,now,fetchImpl:async(url,options)=>{
+  if(url.endsWith('/edits')) {edits++;return {ok:true,json:async()=>({data:[{b64_json:bytes.toString('base64')}]})};}
+  reviews++;const body=JSON.parse(options.body);const exception=body.input[0].content[0].text.includes('Owner-approved Instagram Stories exception');
+  return {ok:true,json:async()=>({output_text:JSON.stringify({...pass,sameProduct:exception})})};
+ }};
+ try {
+  const studio=new NightPhotoStudio(opts); const old=await studio.process(image);assert.equal(old.ready,false);
+  await assert.rejects(studio.reviewStoredStory('../bad',old.sourceSha256));
+  await assert.rejects(studio.reviewStoredStory(old.storageKey,'0'.repeat(64)));
+  const reviewed=await studio.reviewStoredStory(old.storageKey,old.sourceSha256);assert.equal(reviewed.ready,true);assert.equal(edits,1);assert.equal(reviews,2);
+  assert.equal((await new NightPhotoStudio(opts).reviewStoredStory(old.storageKey,old.sourceSha256)).ready,true);assert.equal(reviews,2);
+  assert.equal((await studio.process(image)).ready,false); // default cache remains strict
+  assert.equal((await studio.process(image,{instagramStory:true})).ready,true);assert.equal(edits,2);
+ } finally {await rm(dataDir,{recursive:true,force:true});}
+});

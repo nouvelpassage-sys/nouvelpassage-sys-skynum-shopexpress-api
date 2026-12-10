@@ -1,3 +1,5 @@
+import {InstagramStoriesClient,InstagramStoriesCollector,createStoryPriceReader,readInstagramConfig} from './productAssistant/instagramStoriesCollector.js';
+import {createNightSalesBoxAdapter} from './productAssistant/nightSalesBoxAdapter.js';
 import { NightPhotoStudio } from './productAssistant/nightPhotoStudio.js';
 import { readNightCatalog } from "./productAssistant/nightSalesBoxCatalog.js";
 import { readBotConfig } from "./productAssistant/env.js";
@@ -129,8 +131,24 @@ const bot = new ProductAssistantBot({
   autoPublishReady: config.telegramAutoPublishReady,
   nightQueue: night.queue
 });
+let stories;
+try {
+  const instagram = readInstagramConfig();
+  if (instagram && night.queue && config.openAiApiKey) {
+    const adapter = createNightSalesBoxAdapter({client:salesBox,store,queue:night.queue,publicationAllowed});
+    stories = new InstagramStoriesCollector({queue:night.queue,client:new InstagramStoriesClient(instagram),
+      readPrice:createStoryPriceReader({apiKey:config.openAiApiKey,model:config.openAiModel}),reconcile:adapter.reconcile});
+  }
+} catch { console.error('Instagram Stories disabled: configuration requires review'); }
 if (night.worker) {
-  const tick = () => night.worker.tick().catch(() => console.error("Night worker deferred; inspect persisted queue state"));
+  let ticking = false;
+  const tick = async () => {
+    if (ticking) return;
+    ticking = true;
+    try { await stories?.tick(); await night.worker.tick(); }
+    catch { console.error("Content worker deferred; inspect persisted queue state"); }
+    finally { ticking = false; }
+  };
   setInterval(tick, 30000).unref();
   void tick();
 }

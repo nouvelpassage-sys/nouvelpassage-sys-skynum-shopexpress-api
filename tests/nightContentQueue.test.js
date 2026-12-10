@@ -343,3 +343,11 @@ test('seven-hour batch persists across restart while new messages remain in dura
   assert.equal(calls, 2);
   assert.equal((await queue.read()).nextBatchAt, new Date(time + CONTENT_BATCH_INTERVAL_MS).toISOString());
 });
+
+test('immutable Instagram imports can enter a due batch immediately; Telegram still settles', async (t) => {
+ const queue=await fixture(t),time=new Date();
+ await queue.transaction(s=>{for(const id of ['instagram','telegram'])s.jobs[id]={id,status:'queued',updatedAt:time.toISOString(),channels:{},...(id==='instagram'?{provenance:{kind:'instagram-story'}}:{})};});
+ const prepared=[];
+ await new NightContentWorker({queue,now:()=>time,publicationAllowed:()=>true,prepare:async job=>{prepared.push(job.id);return {ready:false};}}).tick();
+ assert.deepEqual(prepared,['instagram']);
+});

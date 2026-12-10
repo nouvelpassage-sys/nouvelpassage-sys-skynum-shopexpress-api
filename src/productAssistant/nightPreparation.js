@@ -57,7 +57,7 @@ export function createNightPreparation({ dataDir, telegram, contentClient, image
       audit?.collage === false && audit?.confidentComposition === true;
     if (!reviewed || draft.qualityIssues.length) return { ready: false, draftId: draft.id, reason: 'photo-or-copy-needs-review' };
     if (!publicationAllowed(now())) return { ready: false, draftId: draft.id, reason: 'window-ended-before-image-storage' };
-    const processed = await photoStudio.process(image);
+    const processed = await photoStudio.process(image, { instagramStory: job.provenance?.kind === 'instagram-story-browser-import' || job.provenance?.kind === 'instagram-story' });
     draft.photoStudio = { profile: processed.profile, storageKey: processed.storageKey, review: processed.review, ready: processed.ready };
     await store.save(draft);
     if (!processed.ready) return { ready: false, draftId: draft.id, reason: 'studio-photo-needs-review' };
