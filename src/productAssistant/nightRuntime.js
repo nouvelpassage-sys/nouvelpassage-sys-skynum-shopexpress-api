@@ -1,6 +1,7 @@
 import { NightContentQueue, NightContentWorker } from './nightContentQueue.js';
 import { createNightPreparation } from './nightPreparation.js';
 import { createNightSalesBoxAdapter } from './nightSalesBoxAdapter.js';
+import { withInstagramOriginals } from './instagramStoryImport.js';
 
 export const CONTENT_BATCH_INTERVAL_MS = 7 * 60 * 60 * 1000;
 
@@ -21,7 +22,7 @@ export function createNightRuntime({ config, dataDir, telegram, store, contentCl
   if (config.mode === 'collect') return { queue, worker: null };
   if (!contentClient || !imageStorage?.configured || !photoStudio) throw new Error('Night content requires configured AI and image storage');
   if (config.mode === 'publish' && !salesBox.canWrite()) throw new Error('Night publication requires SalesBox writes enabled');
-  const prepare = createNightPreparation({dataDir,telegram,store,contentClient,imageStorage,photoStudio,now,publicationAllowed});
+  const prepare = createNightPreparation({dataDir,telegram:withInstagramOriginals(telegram,dataDir),store,contentClient,imageStorage,photoStudio,now,publicationAllowed});
   const adapters = config.mode === 'publish' ? {
     salesbox: createNightSalesBoxAdapter({client:salesBox,store,queue,now,publicationAllowed})
   } : {};

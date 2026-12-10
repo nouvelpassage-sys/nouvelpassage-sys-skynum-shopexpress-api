@@ -176,7 +176,7 @@ export class NightContentWorker {
       const state = await this.queue.read();
       for (const snapshot of Object.values(state.jobs)) {
         if (!this.publicationAllowed(this.now())) break;
-        if (snapshot.status !== 'queued' || snapshot.hold || (snapshot.nextAttemptAt && this.now() < new Date(snapshot.nextAttemptAt)) || this.now() - new Date(snapshot.updatedAt) < this.settleMs) continue;
+        if (snapshot.status !== 'queued' || snapshot.hold || (snapshot.nextAttemptAt && this.now() < new Date(snapshot.nextAttemptAt)) || (snapshot.provenance?.kind !== 'instagram-story' && this.now() - new Date(snapshot.updatedAt) < this.settleMs)) continue;
         let job = snapshot;
         if (!job.preparation) {
           const claimed = await this.queue.patch(job.id, (current) => {
