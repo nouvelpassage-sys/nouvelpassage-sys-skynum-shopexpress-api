@@ -110,7 +110,10 @@ async function loko(page,item,submit) {
     await preview.waitFor();
     guard(await preview.evaluate(async e=>{await e.decode();return e.naturalWidth>=300;}),'photo-review');
   }
-  await text(page,'Головна категорія').click();
+  const category=text(page,'Головна категорія');
+  await editor.blur();
+  await category.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await category.click();
   await text(page.getByRole('treeitem',{name:where.loko,exact:true}),where.loko).click();
   const selected=page.getByRole('radio',{name:where.loko,exact:true});
   guard(await selected.isChecked());
