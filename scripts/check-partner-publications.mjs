@@ -19,9 +19,14 @@ async function main() {
   if (sku && rows.length !== 1) throw Error('Ambiguous or missing SKU');
   if (!rows.length && !browser) return console.log(JSON.stringify({staged:0,review:0}));
   const offers = rows.length ? await readNightCatalog(new SalesBoxClient(salesBox)) : [];
+  const preflight = browser ? await import('./partner-browser/preflight.mjs') : null;
   const staged = [];
   for (const job of rows) {
     const item = checkPartnerPublication(job, offers);
+    if (browser && item.status === 'staged' && !await preflight.checkPhoto(item)) {
+      console.log(JSON.stringify({sku:item.sku,status:'review',reason:'processed-photo-changed'}));
+      continue;
+    }
     if (item.status === 'staged') staged.push(item);
     console.log(JSON.stringify({
       auditOnly: Boolean(sku), storyId:job.provenance.storyId, status:item.status, reason:item.reason,
@@ -33,6 +38,7 @@ async function main() {
     offers:rows.length ? offers.length : undefined}));
   if (browser) {
     const {auditPartners} = await import('./partner-browser/audit.mjs');
+    await preflight.ensureBrowser();
     const reports = await auditPartners(staged);
     console.log(JSON.stringify({readOnly:true,reports}));
     if (rows.length !== staged.length || Object.values(reports).some(r=>r.status!=='catalog-open' ||

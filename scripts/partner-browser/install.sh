@@ -1,5 +1,5 @@
 #!/bin/bash
-# Only for the standalone browser, never part of bot startup.
+# Isolated from root dependencies. Called only by the partner browser check.
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ "$(uname -sm)" = 'Linux x86_64' && "$PWD" = /app/scripts/partner-browser ]]

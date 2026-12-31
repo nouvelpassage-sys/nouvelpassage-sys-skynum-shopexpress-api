@@ -1,10 +1,13 @@
 # Partner browser preflight
 
-This is an on-demand, read-only check for the existing Railway Linux x86-64 publisher. It has no network listener, timer, collector, API integration, menu import, save or export action. The root installation, build and start command stay unchanged.
+The existing Railway Linux x86-64 publisher runs read-only checks from its current worker tick. There is no new network listener, timer, collector, paid API integration, menu import, save or export action. The root installation, build and start command stay unchanged.
 
-Run in the private Railway service console, from /app. After a redeploy the application filesystem is fresh. Install the isolated dependencies again before the first check.
+In publish mode each configured channel checks access once per Railway deployment. The worker checks for new staged rows at most every five minutes. It starts the browser only for initial access checks or new work. A failed login or interrupted check pauses that channel for the deployment. Missing credentials skip that channel. No configured credentials means no background installation or login. The CLI and background check install the locked runtime on demand, separately from bot startup.
 
-    bash scripts/partner-browser/install.sh
+The private night-content/partner-preflight.json ledger records attempts before login and stores only read-only observations and handoff digests. An observed value never updates publication status. The original Cloudinary photo must match the studio SHA-256 before a product is checked. The browser never receives the image itself.
+
+To inspect manually in the private Railway service console from /app, first make sure the automatic check has finished. Avoid retrying denied logins.
+
     node scripts/check-partner-publications.mjs --browser
 
 Append one existing SKU to audit a past published story without replaying it. Without a SKU, only staged jobs enter the check. A fresh full SalesBox scan and the existing handoff checks run for nonempty batches. An empty queue still tests access. The browser receives only the title, SKU and final integer price per validated row. No photo or client information is needed for this check.
