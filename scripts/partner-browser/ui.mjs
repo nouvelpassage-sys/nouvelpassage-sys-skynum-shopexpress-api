@@ -29,9 +29,9 @@ export function onRoute(url, expected) {
 }
 
 export function priceKop(line) {
-  const match = /^(\d{1,3}(?:[ \u00a0\u202f]\d{3})*|\d+)(?:[,.](\d{2}))?\s*₴$/.exec(line.trim());
+  const match = /^(\d{1,3}(?:[ \u00a0\u202f]\d{3})*|\d+)(?:[,.](\d{1,2}))?\s*₴$/.exec(line.trim());
   if (!match) return null;
-  const amount = Number(match[1].replace(/\s/g,'')) * 100 + Number(match[2] || 0);
+  const amount = Number(match[1].replace(/\s/g,'')) * 100 + Number((match[2] || '').padEnd(2,'0'));
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 

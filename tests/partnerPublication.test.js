@@ -228,3 +228,23 @@ test('retain first inventory reference and per-job results across a redeploy wit
   assert.equal(Object.values(ledger.observations)[0].getorder.candidates,1);
   assert.equal(ledger.channels.getorder.results.length,0);
 });
+
+test('an incomplete price read never replaces or supplies a priced reference',async t=>{
+  const {opts,dir,advance}=await preflightFixture(t);
+  const original=opts.audit;
+  const ledger=async()=>JSON.parse(await readFile(join(dir,'partner-preflight.json'),'utf8'));
+  for (const [symbol,unknownPrices] of [['a',1],['b',0],['c',1]]) {
+    opts.env.RAILWAY_DEPLOYMENT_ID=symbol;
+    opts.audit=async(...args)=>{
+      const report=await original(...args);
+      report.getorder.scan={count:1,groups:1,missingImages:0,unknownPrices,
+        fingerprints:[symbol.repeat(64)],matches:args[0].map(()=>1)};
+      return report;
+    };
+    await createPartnerPreflight(opts)();
+    assert.equal((await ledger()).channels.getorder.inventory.delta,null);
+    advance();
+  }
+  assert.deepEqual((await ledger()).references.getorder,['a'.repeat(64)]);
+  assert.deepEqual((await ledger()).pricedReferences.getorder,['b'.repeat(64)]);
+});
