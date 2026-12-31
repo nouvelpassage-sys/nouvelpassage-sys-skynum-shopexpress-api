@@ -271,7 +271,7 @@ test('preserve previous preview evidence separately when switching the path form
 
 import {initialLedger,persist,deliverNext,parseAction,ledgerName} from '../scripts/partner-browser/delivery.mjs';
 import {digest,placement,receipt,onlyAddition,absent} from '../scripts/partner-browser/policy.mjs';
-import {productImage,photoFile,distance} from '../scripts/partner-browser/photos.mjs';
+import {productImage,photoFile,distance,framedDistance} from '../scripts/partner-browser/photos.mjs';
 
 const firstMenu=['1'.repeat(64)],nextMenu=[...firstMenu,'2'.repeat(64)];
 const firstTime='01.01.2026 11:00:00',nextTime='01.01.2026 11:01:00';
@@ -420,4 +420,17 @@ test('partner diagnostics retain only known code positions and safe action hints
   }),'loko','probe')));
   assert.deepEqual(review('forms-39','covered'),{status:'review',reason:'timeout',phase:'form',point:'forms-39',issue:'covered'});
   assert.deepEqual(review('forms-39-private','private'),{status:'review',reason:'timeout',phase:'form'});
+});
+
+test('a centered white frame preserves the subject while a different photo still fails',()=>{
+  const square=(margin,color)=>{
+    const out=Array(2304).fill(255);
+    for(let y=margin;y<24-margin;y++) for(let x=margin;x<24-margin;x++)
+      out.splice((y*24+x)*4,3,...color);
+    return out;
+  };
+  const original=square(2,[190,40,70]),thumbnail=square(7,[188,42,68]);
+  assert.ok(distance(original,thumbnail)>55);
+  assert.ok(framedDistance(original,thumbnail)<21);
+  assert.ok(framedDistance(original,square(7,[40,170,230]))>55);
 });

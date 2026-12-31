@@ -63,6 +63,23 @@ export function distance(a,b) {
   return diff/weight;
 }
 
+// GetOrder centers the whole square on white at the editor's selected zoom.
+// Compare only full, centered versions. Never crop, rotate or stretch the subject.
+export function framedDistance(expected,actual) {
+  let best=distance(expected,actual);
+  for(let size=12;size<24;size+=2) {
+    const margin=(24-size)/2;
+    const framed=new Uint8ClampedArray(expected.length).fill(255);
+    for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
+      const src=(Math.floor((y+0.5)*24/size)*24+Math.floor((x+0.5)*24/size))*4;
+      const dst=((y+margin)*24+x+margin)*4;
+      for(let c=0;c<3;c++) framed[dst+c]=expected[src+c];
+    }
+    best=Math.min(best,distance(framed,actual));
+  }
+  return best;
+}
+
 export async function checkPictures(blank,channel,item,rows,existing=false) {
   const expected=await samples(blank,item.photo);
   let sources=[...new Set(rows.map(r=>r.src))];
@@ -76,7 +93,7 @@ export async function checkPictures(blank,channel,item,rows,existing=false) {
   for(let start=0;start<sources.length;start+=5) {
     const values=await Promise.all(sources.slice(start,start+5).map(src=>thumbnail(blank,src,channel)));
     for(const pixels of values) {
-      const delta=distance(expected,pixels);
+      const delta=channel==='loko'?distance(expected,pixels):framedDistance(expected,pixels);
       if(existing) guard(delta<55,'photo-review');
       else guard(delta>21,'similar-photo');
     }
