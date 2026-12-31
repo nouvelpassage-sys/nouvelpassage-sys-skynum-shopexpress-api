@@ -110,9 +110,14 @@ export function createPartnerPreflight({queue,client,env=process.env,now=Date.no
         if (scan) {
           const {fingerprints,...summary}=scan;
           state.references??={};
-          const prior=state.references[channel];
-          if (!prior) state.references[channel]=fingerprints;
-          result.inventory={...summary,delta:prior ? difference(prior,fingerprints) : null};
+          state.references[channel]??=fingerprints;
+          // Keep older observations, including rows for which no price could be parsed.
+          // Only compare like-for-like sets once every price and image path is known.
+          state.pricedReferences??={};
+          const prior=state.pricedReferences[channel];
+          const complete=!summary.unknownPrices && !summary.missingImages;
+          if (complete && !prior) state.pricedReferences[channel]=fingerprints;
+          result.inventory={...summary,delta:complete && prior ? difference(prior,fingerprints) : null};
         } else if (report.status==='catalog-open') result.inventory='incomplete';
         // Keep evidence for all jobs across batches and restarts. Never infer absence or delivery.
         state.observations??={};

@@ -13,6 +13,10 @@ test('login stays bound to the observed partner origin and path',()=>{
 test('partner money uses integer kopecks without a second markup',()=>{
   for (const line of ['6 924,00 ₴','6924 ₴','6 924,00 ₴']) assert.equal(priceKop(line),692400);
   assert.equal(priceKop('20,01 ₴'),2001);
+  assert.equal(priceKop('125.8 ₴'),12580);
+  assert.equal(priceKop('125,8 ₴'),12580);
+  assert.equal(priceKop('125.08 ₴'),12508);
+  assert.equal(priceKop('125.888 ₴'),null);
   for (const line of ['0 ₴','1 20 ₴','1000','1,999 ₴','100 ₴ 200 ₴','-1 ₴']) assert.equal(priceKop(line),null);
 });
 

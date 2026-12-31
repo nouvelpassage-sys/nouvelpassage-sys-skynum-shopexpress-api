@@ -31,3 +31,5 @@ Each access check also walks the visible GetOrder catalog pages, LOKO category p
 The first complete scan per channel supplies a private reference of row hashes. The reference survives redeployment. Future differences flag changes, including removals and edits. This reference records an observation only and must never authorize an export. Per-handoff observations survive subsequent batches. The CLI omits the hashes and exits with code 2 for missing coverage or ambiguous matches.
 
 Reconciliation uses the same complete row set for counts and price checks. A partial scan yields unresolved results even if a search could return one row. The preview browser permits only the product image paths on its image CDN. Inventory pricing accepts a variant range only when both endpoints are equal. A matching single-price row is still required for the item check.
+
+The first scan with every price and image path recognized supplies a separate comparison reference. Rows with unresolved pricing never establish or replace it. References are observations only. They do not prove a previous successful delivery.

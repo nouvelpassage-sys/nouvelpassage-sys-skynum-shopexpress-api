@@ -48,7 +48,7 @@ export function inventoryPrice(line,money) {
   return low===high ? low : null;
 }
 
-function record({text,src},channel,money) {
+function record({text,src,description},channel,money) {
   const lines=text.split(/[\n\t]/).map(s=>s.trim()).filter(Boolean);
   const prices=lines.map(l=>inventoryPrice(l,money)).filter(v=>v!==null);
   const price=prices.length===1 ? prices[0] : null;
@@ -68,7 +68,7 @@ function record({text,src},channel,money) {
   const id=/^files\.getorder\.biz\/product\/(\d+)\/image\//.exec(path)?.[1];
   if (!id) throw Error('preview-image');
   if (!money(lines[0]) || prices.length!==1) throw Error('preview-price');
-  return {id,title:lines[1],price,image:path,details:hash(lines.slice(2))};
+  return {id,title:lines[1],price,image:path,details:hash(description??lines.slice(2))};
 }
 
 async function getorder(page) {
@@ -137,7 +137,18 @@ async function uklon(page) {
     sections.map(section=>({
       name:section.querySelector('h2')?.innerText,
       total:Number(section.innerText.match(/\n(\d+) товар(?:ів|и)?\n/)?.[1]),
-      rows:[...section.querySelectorAll('article')].map(a=>({text:a.innerText,src:a.querySelector('img')?.src}))
+      rows:[...section.querySelectorAll('article')].map(a=>{
+        const field=selector=>{
+          const nodes=a.querySelectorAll(selector);
+          if(nodes.length!==1 || !nodes[0].getClientRects().length) throw Error('preview-field');
+          return nodes[0].innerText.trim();
+        };
+        const title=field('.st-card__name'),amount=field('.st-card__price');
+        if (!title || title!==a.querySelector('.st-card__open')?.getAttribute('aria-label') ||
+            /[\n\t]/.test(title+amount)) throw Error('preview-field');
+        return {text:amount+'\n'+title,description:a.querySelector('.st-card__desc')?.innerText??'',
+          src:a.querySelector('img')?.src};
+      })
     })));
   check(groups.reduce((n,g)=>n+g.rows.length,0)===await page.getByRole('article').count());
   const labels=await page.locator('.st-tabs button.st-tab').allInnerTexts();
