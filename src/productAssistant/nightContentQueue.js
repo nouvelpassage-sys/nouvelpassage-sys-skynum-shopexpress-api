@@ -152,8 +152,20 @@ export class NightContentQueue {
 // Adapters must reconcile the full catalog (including manual entries) and verify
 // each platform's actual final state. No endpoint or successful status is inferred.
 export class NightContentWorker {
-  constructor({ queue, prepare, adapters = {}, now = () => new Date(), settleMs = 60000, batchIntervalMs = 0, publicationAllowed = isKyivNight }) {
-    Object.assign(this, { queue, prepare, adapters, now, settleMs, batchIntervalMs, publicationAllowed });
+  constructor({ queue, prepare, preparePartner, adapters = {}, now = () => new Date(), settleMs = 60000, batchIntervalMs = 0, publicationAllowed = isKyivNight }) {
+    Object.assign(this, { queue, prepare, preparePartner, adapters, now, settleMs, batchIntervalMs, publicationAllowed });
+  }
+
+  markPublished(job) {
+    job.status = 'published';
+    if (!this.preparePartner || job.partnerPublication) return;
+    try {
+      const item = this.preparePartner(job);
+      if (item) job.partnerPublication = item;
+    } catch {
+      // Partner validation must never turn a verified SalesBox write into an uncertain one.
+      job.partnerPublication = {status:'review', reason:'partner-validation-failed'};
+    }
   }
 
   async tick() {
@@ -217,7 +229,7 @@ export class NightContentWorker {
           try {
             const found = await adapter.reconcile(job);
             if (found?.status === 'verified' && found.remoteId) {
-              await this.queue.patch(job.id, (current) => { current.channels[channel] = found; current.status = 'published'; });
+              await this.queue.patch(job.id, (current) => { current.channels[channel] = found; this.markPublished(current); });
               continue;
             }
             // Unknown write outcomes must be reconciled, never blindly recreated.
@@ -243,7 +255,7 @@ export class NightContentWorker {
             await this.queue.patch(job.id, (current) => {
               current.channels[channel] = verified?.status === 'verified' && verified.remoteId
                 ? verified : { status: 'uncertain', reason: 'publication-not-verified' };
-              if (current.channels[channel].status === 'verified') current.status = 'published';
+              if (current.channels[channel].status === 'verified') this.markPublished(current);
               else current.nextAttemptAt = new Date(this.now().getTime() + 300000).toISOString();
             });
           } catch {
