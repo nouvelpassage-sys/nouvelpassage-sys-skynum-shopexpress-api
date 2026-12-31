@@ -141,6 +141,13 @@ try {
   }
 } catch { console.error('Instagram Stories disabled: configuration requires review'); }
 if (night.worker) {
+  let preflight;
+  if (process.env.RAILWAY_DEPLOYMENT_ID && process.env.NIGHT_CONTENT_MODE === 'publish') {
+    try {
+      const {createPartnerPreflight} = await import('../scripts/partner-browser/preflight.mjs');
+      preflight = createPartnerPreflight({queue:night.queue,client:salesBox});
+    } catch { console.error('Partner preflight unavailable'); }
+  }
   let ticking = false;
   const tick = async () => {
     if (ticking) return;
@@ -148,6 +155,7 @@ if (night.worker) {
     try { await stories?.tick(); await night.worker.tick(); }
     catch { console.error("Content worker deferred; inspect persisted queue state"); }
     finally { ticking = false; }
+    if (preflight) void preflight().catch(()=>console.error('Partner preflight deferred'));
   };
   setInterval(tick, 30000).unref();
   void tick();

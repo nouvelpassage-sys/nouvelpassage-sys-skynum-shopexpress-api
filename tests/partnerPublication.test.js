@@ -102,3 +102,107 @@ test('staging failures cannot erase a verified sales receipt',()=>{
   assert.equal(job.channels.salesbox.status,'verified');
   assert.equal(job.partnerPublication.status,'review');
 });
+
+import {checkPhoto,createPartnerPreflight} from '../scripts/partner-browser/preflight.mjs';
+import {readFile, readdir} from 'node:fs/promises';
+
+test('preflight requires the original stored image bytes and rejects redirects or new origins',async()=>{
+  const {job}=fixture();
+  const item=preparePartnerPublication(job);
+  const bytes=Buffer.from('studio-output');
+  item.photoSha256=createHash('sha256').update(bytes).digest('hex');
+  const get=async (url,options)=>{
+    assert.equal(url.href,item.photoUrl);
+    assert.equal(options.redirect,'error');
+    return new Response(bytes,{headers:{'content-type':'image/png'}});
+  };
+  assert.equal(await checkPhoto(item,get),true);
+  assert.equal(await checkPhoto({...item,photoSha256:'0'.repeat(64)},get),false);
+  assert.equal(await checkPhoto(item,async()=>new Response(bytes)),false);
+  assert.equal(await checkPhoto({...item,photoUrl:'https://untrusted.example/a'},get),false);
+});
+
+async function preflightFixture(t) {
+  const dir=await mkdtemp(join(tmpdir(),'nouvel-reader-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const {job,offer}=fixture();
+  job.partnerPublication=preparePartnerPublication(job);
+  const state={version:1,jobs:{[job.id]:job}};
+  const log=[],calls=[];
+  let time=1;
+  const opts={queue:{dir,read:async()=>state},
+    env:{RAILWAY_DEPLOYMENT_ID:'first',GETORDER_LOGIN:'example',GETORDER_PASSWORD:'sensitive'},
+    client:{getOffers:async({page})=>({success:true,data:page===1?[offer]:[]})},
+    now:()=>time,ensure:async()=>{},photo:async()=>true,log:value=>log.push(value),
+    audit:async(items,env,inspect,[channel])=>{
+      calls.push([channel,items.map(i=>i.sku)]);
+      return {[channel]:{status:'catalog-open',results:items.map(i=>({sku:i.sku,result:'unresolved'}))}};
+    }};
+  return {opts,dir,job,offer,state,calls,log,advance:()=>{time+=300001;}};
+}
+
+test('no login, installation, or ledger with missing credentials',async t=>{
+  const {opts,dir,calls}=await preflightFixture(t);
+  delete opts.env.GETORDER_PASSWORD;
+  opts.ensure=async()=>assert.fail('no install');
+  await createPartnerPreflight(opts)();
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(await readdir(dir),[]);
+});
+
+test('one unattended read, no modification of the queue, no credential logs, no replay after restart',async t=>{
+  const {opts,dir,job,state,calls,log,advance}=await preflightFixture(t);
+  const original=JSON.stringify(state);
+  const tick=createPartnerPreflight(opts);
+  await Promise.all([tick(),tick()]);
+  advance();
+  await tick();
+  await createPartnerPreflight(opts)();
+  assert.deepEqual(calls,[['getorder',[job.partnerPublication.sku]]]);
+  const ledger=await readFile(join(dir,'partner-preflight.json'),'utf8');
+  assert.equal(JSON.parse(ledger).channels.getorder.results[0].result,'unresolved');
+  assert.equal((ledger+log.join('')).includes('sensitive'),false);
+  assert.equal(original,JSON.stringify(state));
+});
+
+test('failed login stops only its channel, including after a process restart',async t=>{
+  const {opts,calls,job,state,advance}=await preflightFixture(t);
+  Object.assign(opts.env,{LOKO_LOGIN:'login',LOKO_PASSWORD:'sample'});
+  state.jobs={};
+  const normal=opts.audit;
+  opts.audit=async(...args)=>{
+    const report=await normal(...args);
+    return report.getorder ? {getorder:{status:'login-incomplete'}} : report;
+  };
+  const tick=createPartnerPreflight(opts);
+  await tick();
+  state.jobs[job.id]=job;
+  advance();
+  await tick();
+  await createPartnerPreflight(opts)();
+  assert.deepEqual(calls,[['getorder',[]],['loko',[]],['loko',[job.partnerPublication.sku]]]);
+});
+
+test('price or image drift excludes affected SKU from all browser requests',async t=>{
+  for (const reason of ['price','photo']) {
+    const {opts,calls,offer,log}=await preflightFixture(t);
+    if(reason==='price') offer.price++;
+    else opts.photo=async()=>false;
+    await createPartnerPreflight(opts)();
+    assert.deepEqual(calls,[['getorder',[]]]);
+    assert.equal(JSON.parse(log[0]).review,1);
+  }
+});
+
+test('a temporary image error allows a later read with no sign-in on a failed download',async t=>{
+  const {opts,calls,advance}=await preflightFixture(t);
+  let offline=true;
+  opts.photo=async()=>{if(offline) throw Error('offline');return true;};
+  const tick=createPartnerPreflight(opts);
+  await tick();
+  assert.deepEqual(calls,[]);
+  offline=false;
+  advance();
+  await tick();
+  assert.deepEqual(calls,[['getorder',['BQ-100000']]]);
+});

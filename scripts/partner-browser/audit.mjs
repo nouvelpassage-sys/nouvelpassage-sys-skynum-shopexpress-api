@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const command = fileURLToPath(new URL('./run.sh',import.meta.url));
 const fields = {getorder:'GETORDER',loko:'LOKO',uklon:'GETORDER_PREVIEW'};
+export const channelNames = Object.freeze(Object.keys(fields));
 const statuses = new Set(['login-required','unexpected-login','login-incomplete','store-mismatch',
   'catalog-open','launch-failed','ui-timeout','navigation-failed','check-failed']);
 const verdicts = new Set(['unresolved','price-conflict','check-availability','title-price-match']);
@@ -12,7 +13,7 @@ export function requestFor(channel, staged, env) {
   const prefix = fields[channel];
   const user = env[prefix+'_LOGIN'];
   const password = env[prefix+'_PASSWORD'];
-  if (Boolean(user) !== Boolean(password)) throw Error('Incomplete login');
+  if (Boolean(user?.trim()) !== Boolean(password?.trim()) || (user && !user.trim())) throw Error('Incomplete login');
   const items = staged.map(({status,sku,title,priceKop})=>{
     if (status !== 'staged' || !/^[A-Z0-9-]{2,60}$/.test(sku) || !title?.trim() ||
         !Number.isSafeInteger(priceKop) || priceKop<=0) throw Error('Invalid staged item');
@@ -59,9 +60,9 @@ function inspectOne(request) {
   });
 }
 
-export async function auditPartners(staged, env=process.env, inspect=inspectOne) {
+export async function auditPartners(staged, env=process.env, inspect=inspectOne, channels=channelNames) {
   const reports = {};
-  for (const channel of Object.keys(fields)) {
+  for (const channel of channels) {
     try { reports[channel]=await inspect(requestFor(channel,staged,env)); }
     catch { reports[channel]={status:'check-failed'}; }
   }
