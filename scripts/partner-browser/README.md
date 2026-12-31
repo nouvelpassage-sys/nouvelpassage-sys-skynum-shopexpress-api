@@ -33,3 +33,5 @@ The first complete scan per channel supplies a private reference of row hashes. 
 Reconciliation uses the same complete row set for counts and price checks. A partial scan yields unresolved results even if a search could return one row. The preview browser permits only the product image paths on its image CDN. Inventory pricing accepts a variant range only when both endpoints are equal. A matching single-price row is still required for the item check.
 
 The first scan with every price and image path recognized supplies a separate comparison reference. Rows with unresolved pricing never establish or replace it. References are observations only. They do not prove a previous successful delivery.
+
+On a LOKO pagination timeout the browser can reopen the same catalog once in the current verified session. It does not resubmit credentials. A different store, an authentication page or a second failure stops the scan.

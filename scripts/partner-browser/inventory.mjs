@@ -96,6 +96,8 @@ async function getorder(page) {
 async function loko(page) {
   const buttons=page.locator('button.section-button');
   await buttons.first().waitFor();
+  await page.locator('.section-product-list-title').waitFor();
+  await page.locator('ecomui-row').first().waitFor();
   const labels=await buttons.allInnerTexts();
   check(labels.length<=100);
   const groups=[];
@@ -104,7 +106,9 @@ async function loko(page) {
     check(total>=0 && total<=1000);
     if (!total) continue;
     const target=page.getByRole('button',{name:label,exact:true});
-    if(!await page.locator('.section-item.active button.section-button').and(target).count()) await target.click();
+    const active=await page.locator('.section-item.active button.section-button').and(target).count();
+    const previousCategory=active ? null : await page.locator('ecomui-row').allInnerTexts();
+    if(!active) await target.click();
     const rows=[];
     for(let n=1;n<=Math.ceil(total/20);n++) {
       if(n>1) await page.locator('.pagination-wrapper .page-number').filter({hasText:new RegExp('^\\s*'+n+'\\s*$')}).click();
@@ -113,8 +117,9 @@ async function loko(page) {
         const cards=[...document.querySelectorAll('ecomui-row')];
         return document.querySelector('.section-product-list-title')?.innerText.trim()===label &&
           document.querySelector('.page-number.current-page')?.innerText.trim()===String(n) &&
-          cards.length===size && cards[0].innerText!==previous;
-      },{label,size,n,previous:rows.at(-20)?.text});
+          cards.length===size && (!previous || previous.length!==size ||
+            cards.some((card,i)=>card.innerText!==previous[i]));
+      },{label,size,n,previous:n===1?previousCategory:rows.slice(-20).map(r=>r.text)});
       const batch=await page.locator('ecomui-row').evaluateAll(els=>els.map(e=>({text:e.innerText,src:e.querySelector('img')?.src})));
       check(batch.length===size);
       rows.push(...batch);

@@ -48,6 +48,22 @@ export function compareVisible(lines, item, channel) {
   return 'title-price-match';
 }
 
+// One retry of the read only. Never re-enter credentials or continue in a different shop.
+export async function readInventory(page,channel,items,read=inventory) {
+  const site=stores[channel];
+  const scan=()=>read(page,channel,items,priceKop,compareVisible);
+  try { return await scan(); }
+  catch(error) {
+    if (channel!=='loko' || error.name!=='TimeoutError' || !onRoute(page.url(),site.url) ||
+        !site.identity.test(await page.locator('body').innerText())) throw error;
+    await page.goto(site.url,{waitUntil:'domcontentloaded'});
+    await page.getByRole('button',{name:site.ready,exact:true}).waitFor({state:'visible'});
+    await page.locator('ecomui-row').first().waitFor();
+    if (!onRoute(page.url(),site.url) || !site.identity.test(await page.locator('body').innerText())) throw error;
+    return scan();
+  }
+}
+
 export async function inspect(page, channel, credentials, items) {
   const site = stores[channel];
   const button = name=>page.getByRole('button',{name,exact:true});
@@ -75,7 +91,7 @@ export async function inspect(page, channel, credentials, items) {
   const text = () => page.locator('body').innerText();
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
   let observation;
-  try { observation=await inventory(page,channel,items,priceKop,compareVisible); }
+  try { observation=await readInventory(page,channel,items); }
   catch (error) {
     // Never fall back to an ambiguous search or repeat a login after a partial scan.
     const issue=error.name==='TimeoutError'?'timeout':
