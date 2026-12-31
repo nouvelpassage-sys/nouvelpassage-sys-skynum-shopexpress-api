@@ -110,11 +110,16 @@ async function loko(page,item,submit) {
     await preview.waitFor();
     guard(await preview.evaluate(async e=>{await e.decode();return e.naturalWidth>=300;}),'photo-review');
   }
-  const category=text(page,'Головна категорія');
+  // The floating label can be covered by the field itself.
+  const category=page.locator('ecomui-form-field.tree-select .field-input-container')
+    .filter({has:text(page,'Головна категорія')});
   await editor.blur();
   await category.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   await category.click();
-  await text(page.getByRole('treeitem',{name:where.loko,exact:true}),where.loko).click();
+  const option=page.getByRole('treeitem',{name:where.loko,exact:true});
+  await option.waitFor();
+  await option.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await text(option,where.loko).click();
   const selected=page.getByRole('radio',{name:where.loko,exact:true});
   guard(await selected.isChecked());
   await button(page,'Застосувати').click();
