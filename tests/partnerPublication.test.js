@@ -248,3 +248,23 @@ test('an incomplete price read never replaces or supplies a priced reference',as
   assert.deepEqual((await ledger()).references.getorder,['a'.repeat(64)]);
   assert.deepEqual((await ledger()).pricedReferences.getorder,['b'.repeat(64)]);
 });
+
+test('preserve previous preview evidence separately when switching the path format',async t=>{
+  const {opts,dir}=await preflightFixture(t);
+  const path=join(dir,'partner-preflight.json');
+  const old=['a'.repeat(64)],fresh=['b'.repeat(64)];
+  const {writeFile}=await import('node:fs/promises');
+  await writeFile(path,JSON.stringify({version:1,channels:{},pricedReferences:{uklon:old}}));
+  opts.env={GETORDER_PREVIEW_LOGIN:'example',GETORDER_PREVIEW_PASSWORD:'sample'};
+  const original=opts.audit;
+  opts.audit=async(...args)=>{
+    const report=await original(...args);
+    report.uklon.scan={count:1,groups:1,missingImages:0,unknownPrices:0,fingerprints:fresh,matches:[1]};
+    return report;
+  };
+  await createPartnerPreflight(opts)();
+  const state=JSON.parse(await readFile(path,'utf8'));
+  assert.deepEqual(state.timestampedPreview,old);
+  assert.deepEqual(state.pricedReferences.uklon,fresh);
+  assert.equal(state.channels.uklon.inventory.delta,null);
+});

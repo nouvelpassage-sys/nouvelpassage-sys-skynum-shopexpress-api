@@ -35,3 +35,5 @@ Reconciliation uses the same complete row set for counts and price checks. A par
 The first scan with every price and image path recognized supplies a separate comparison reference. Rows with unresolved pricing never establish or replace it. References are observations only. They do not prove a previous successful delivery.
 
 On a LOKO pagination timeout the browser can reopen the same catalog once in the current verified session. It does not resubmit credentials. A different store, an authentication page or a second failure stops the scan.
+
+Preview path format 2 ignores only a generated minute suffix on a WebP filename matching the product ID. Previous timestamped hashes are retained separately. This detects changes in the displayed listing and stable image reference, not replacement bytes at the same location.

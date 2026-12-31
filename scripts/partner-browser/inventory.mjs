@@ -68,7 +68,10 @@ function record({text,src,description},channel,money) {
   const id=/^files\.getorder\.biz\/product\/(\d+)\/image\//.exec(path)?.[1];
   if (!id) throw Error('preview-image');
   if (!money(lines[0]) || prices.length!==1) throw Error('preview-price');
-  return {id,title:lines[1],price,image:path,details:hash(description??lines.slice(2))};
+  // The preview regenerates the filename with a YYYYMMDDhhmm suffix on every render.
+  // Preserve all other path components. A stable reference does not prove image equality.
+  const image=path.replace(/^(files\.getorder\.biz\/product\/(\d+)\/image\/\d+\/\d+\/\d+\/\2)20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2[0-3])[0-5]\d\.webp$/,'$1.webp');
+  return {id,title:lines[1],price,image,details:hash(description??lines.slice(2))};
 }
 
 async function getorder(page) {
