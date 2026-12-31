@@ -140,3 +140,29 @@ test('reconcile against the same complete inventory without reopening the store'
   assert.throws(()=>reconcileRows([{name:'Category',total:1,rows:[{...cases.uklon,src:''}]}],
     'uklon',staged,priceKop,compareVisible));
 });
+
+import {readInventory} from '../scripts/partner-browser/ui.mjs';
+
+test('retry a timed out LOKO catalog read at most once in the same shop',async()=>{
+  for(const scenario of ['recover','changed-shop','wrong-route','timeout-again','not-timeout','other-channel']){
+    let visits=0,reads=0;
+    const channel=scenario==='other-channel'?'getorder':'loko';
+    const page={
+      url:()=>scenario==='wrong-route'?stores.loko.login:stores[channel].url,
+      goto:async url=>{assert.equal(url,stores.loko.url);visits++;},
+      getByRole:()=>({waitFor:async()=>{}}),
+      locator:()=>({first:()=>({waitFor:async()=>{}}),
+        innerText:async()=>visits && scenario==='changed-shop'?'other':'Nouvel Amour Flowers м. Київ, пр.Соборності 7А'})
+    };
+    const read=async()=>{
+      reads++;
+      if(reads===2 && scenario==='recover') return 'complete';
+      throw Object.assign(Error('unavailable'),{name:scenario==='not-timeout'?'Error':'TimeoutError'});
+    };
+    const result=readInventory(page,channel,[],read);
+    if(scenario==='recover') assert.equal(await result,'complete');
+    else await assert.rejects(result);
+    assert.equal(reads,['recover','timeout-again'].includes(scenario)?2:1);
+    assert.equal(visits,['recover','changed-shop','timeout-again'].includes(scenario)?1:0);
+  }
+});
