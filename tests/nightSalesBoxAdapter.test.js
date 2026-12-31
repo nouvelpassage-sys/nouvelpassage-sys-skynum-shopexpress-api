@@ -92,3 +92,73 @@ test('all-day publication preserves source and price guards',async(t)=>{
  await adapter.publish(f.job,3000);
  assert.equal(f.counts().writes,1);
 });
+
+const storePath = '/nouvelflowersnow/original/services/aabbcc-1122.jpg';
+const cdn = 'https://dls6xvbx9xm06.cloudfront.net';
+const aroma = 'https://www.nouvelamour-aroma.com.ua/wp-content/uploads/2026/12/';
+
+test('current shop origins participate in duplicate checks and cache reads', async t => {
+  for (const url of [cdn + storePath, 'https://photos.salesbox.me' + storePath, aroma + 'product.png-1.jpeg']) {
+    const f = await setup(t, [{id:'manual', originalURL:url}]);
+    for (let i=0; i<2; i++) assert.equal((await f.adapter.reconcile(f.job)).reason,'similar-existing-photo');
+    assert.equal(f.counts().downloads,1);
+  }
+});
+
+test('new image origins are restricted to exact secure store paths, without redirects', async t => {
+  for (const url of ['https://other.cloudfront.net'+storePath, cdn+'.example.org'+storePath,
+    cdn.replace('https:', 'http:')+storePath, cdn+':8443'+storePath, cdn.replace('//','//user@')+storePath,
+    cdn+'/other/original/services/a.jpg', cdn+storePath+'?redirect=x', aroma+'../../../private.jpg',
+    'https://photos.salesbox.me/unrelated.png', aroma+'file.php']) {
+    const f = await setup(t, [{id:'manual',originalURL:url}]);
+    assert.equal((await f.adapter.reconcile(f.job)).reason,'catalog-photo-review-incomplete');
+    assert.equal(f.counts().downloads,0);
+  }
+  const f = await setup(t, [{id:'manual',originalURL:cdn+storePath}]);
+  let options;
+  const adapter = createNightSalesBoxAdapter({...f.options,fetchImpl:async (url,opts)=>{
+    options=opts;
+    return Response.redirect('https://example.org/other.jpg');
+  }});
+  assert.equal((await adapter.reconcile(f.job)).status,'review');
+  assert.equal(options.redirect,'error');
+});
+
+test('one retry on a transient photo read, no write or optimistic absence on failure', async t => {
+  for (const recover of [true,false]) {
+    const f = await setup(t, [{id:'manual',originalURL:cdn+storePath}]);
+    let calls=0;
+    const adapter=createNightSalesBoxAdapter({...f.options,fetchImpl:async()=>{
+      calls++;
+      if(calls===1) return new Response('temporary',{status:503});
+      if(!recover) throw new Error('offline');
+      return new Response(image);
+    }});
+    assert.equal((await adapter.reconcile(f.job)).reason,recover?'similar-existing-photo':'catalog-photo-review-incomplete');
+    assert.equal(calls,2);
+    assert.equal(f.counts().writes,0);
+  }
+});
+
+test('WebP fingerprint compares the same pixels, rejects oversized, animated or corrupt data',async t=>{
+  const {fingerprintCatalogPhoto}=await import('../src/productAssistant/nightPhotoFingerprint.js');
+  const {PNG}=await import('pngjs');
+  // Synthetic 64x64 RGB gradient, encoded losslessly.
+  const webp=Buffer.from('UklGRioAAABXRUJQVlA4TB0AAAAvP8APAM1UIKL/AQVpGzDd8W98Ajb/ExCpyxruOwA=','base64');
+  const data=Buffer.from(pixels.map((v,i)=>i%4===3?255:v));
+  const png=PNG.sync.write({width:64,height:64,data});
+  const remote=await fingerprintCatalogPhoto(webp);
+  assert.equal(remote.phash,fingerprintPhoto(png).phash);
+  assert.notEqual(remote.sha256,fingerprintPhoto(png).sha256);
+  const f=await setup(t,[{id:'aroma',originalURL:aroma+'candle.webp'}]);
+  f.draft.sourcePhotoFingerprint=fingerprintPhoto(png);
+  const adapter=createNightSalesBoxAdapter({...f.options,fetchImpl:async()=>new Response(webp)});
+  assert.equal((await adapter.reconcile(f.job)).reason,'similar-existing-photo');
+  const big=Buffer.from(webp);
+  big.writeUInt32LE(0xfffffff,21);
+  await assert.rejects(fingerprintCatalogPhoto(big),/resolution/);
+  const animated=Buffer.from(webp);
+  animated.write('ANIM',12);
+  await assert.rejects(fingerprintCatalogPhoto(animated),/animated/);
+  await assert.rejects(fingerprintCatalogPhoto(webp.subarray(0,27)));
+});

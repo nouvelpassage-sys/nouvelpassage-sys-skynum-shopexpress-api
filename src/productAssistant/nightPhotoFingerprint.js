@@ -11,6 +11,53 @@ export function fingerprintPhoto(bytes) {
     if (bytes.length < 24 || bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 16000000) throw new Error('Unsupported PNG resolution');
     image = PNG.sync.read(bytes);
   } else throw new Error('Unsupported photo format');
+  return fingerprintPixels(bytes, image);
+}
+
+// Keep the synchronous Story/Telegram input formats unchanged.
+let webpDecoder;
+export async function fingerprintCatalogPhoto(bytes) {
+  if (bytes.toString('latin1', 0, 4) !== 'RIFF') return fingerprintPhoto(bytes);
+  if (bytes.length > 12 * 1024 * 1024 || bytes.readUInt32LE(4) !== bytes.length - 8 ||
+      bytes.toString('latin1', 8, 12) !== 'WEBP') throw new Error('Invalid WebP');
+  // Bound both the canvas and encoded frame before allocating pixels in WASM.
+  let frame, canvas;
+  for (let pos = 12; pos < bytes.length;) {
+    const type = bytes.toString('latin1', pos, pos + 4);
+    const size = bytes.readUInt32LE(pos + 4);
+    const data = bytes.subarray(pos + 8, pos + 8 + size);
+    if (data.length !== size || type === 'ANIM' || type === 'ANMF') throw new Error('Invalid or animated WebP');
+    if (type === 'VP8X') {
+      if (pos !== 12 || size !== 10 || (data[0] & 2)) throw new Error('Invalid WebP canvas');
+      canvas = [data.readUIntLE(4,3) + 1, data.readUIntLE(7,3) + 1];
+    }
+    if (type === 'VP8 ' || type === 'VP8L') {
+      if (frame) throw new Error('Multiple WebP frames');
+      frame = type === 'VP8 ' ? [data.readUInt16LE(6) & 16383, data.readUInt16LE(8) & 16383]
+        : [(data.readUInt16LE(1) & 16383) + 1, ((data.readUIntLE(2,3) >> 6) & 16383) + 1];
+    }
+    pos += 8 + size + (size % 2);
+  }
+  if (!frame || frame[0] * frame[1] > 16000000 || (canvas && canvas.some((v,i) => v !== frame[i]))) {
+    throw new Error('Unsupported WebP resolution');
+  }
+  webpDecoder ??= loadWebpDecoder();
+  const decode = await webpDecoder;
+  const image = await decode(bytes);
+  if (image.width !== frame[0] || image.height !== frame[1]) throw new Error('WebP dimensions changed');
+  return fingerprintPixels(bytes, image);
+}
+
+async function loadWebpDecoder() {
+  const { createRequire } = await import('node:module');
+  const { readFile } = await import('node:fs/promises');
+  const { default: decode, init } = await import('@jsquash/webp/decode.js');
+  const wasm = createRequire(import.meta.url).resolve('@jsquash/webp/codec/dec/webp_dec.wasm');
+  await init(await WebAssembly.compile(await readFile(wasm)));
+  return decode;
+}
+
+function fingerprintPixels(bytes, image) {
   const { width, height, data } = image;
   if (width < 32 || height < 32) throw new Error('Photo too small for duplicate review');
   const size = 32;
