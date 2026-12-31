@@ -1,0 +1,69 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const command = fileURLToPath(new URL('./run.sh',import.meta.url));
+const fields = {getorder:'GETORDER',loko:'LOKO',uklon:'GETORDER_PREVIEW'};
+const statuses = new Set(['login-required','unexpected-login','login-incomplete','store-mismatch',
+  'catalog-open','launch-failed','ui-timeout','navigation-failed','check-failed']);
+const verdicts = new Set(['unresolved','price-conflict','check-availability','title-price-match']);
+
+export function requestFor(channel, staged, env) {
+  if (!Object.hasOwn(fields,channel)) throw Error('Unknown storefront');
+  const prefix = fields[channel];
+  const user = env[prefix+'_LOGIN'];
+  const password = env[prefix+'_PASSWORD'];
+  if (Boolean(user) !== Boolean(password)) throw Error('Incomplete login');
+  const items = staged.map(({status,sku,title,priceKop})=>{
+    if (status !== 'staged' || !/^[A-Z0-9-]{2,60}$/.test(sku) || !title?.trim() ||
+        !Number.isSafeInteger(priceKop) || priceKop<=0) throw Error('Invalid staged item');
+    return {sku,title,priceKop};
+  });
+  if (new Set(items.map(i=>i.sku)).size !== items.length) throw Error('Ambiguous SKU');
+  return {channel,credentials:user ? {user,password} : undefined,items};
+}
+
+export function safeReport(raw, items) {
+  const {status,results}=JSON.parse(raw);
+  if (!statuses.has(status)) throw Error('Unknown browser status');
+  if (status !== 'catalog-open') return {status};
+  if (!Array.isArray(results) || results.length !== items.length) throw Error('Partial read');
+  return {status,results:results.map(({sku,result},index)=>{
+    if (sku !== items[index].sku || !verdicts.has(result)) throw Error('Invalid read');
+    return {sku,result};
+  })};
+}
+
+function inspectOne(request) {
+  return new Promise((resolve,reject)=>{
+    const child = spawn('/bin/bash',[command],{
+      env:{PATH:'/usr/bin:/bin'},stdio:['pipe','pipe','ignore'],detached:true
+    });
+    const kill = ()=>{try { process.kill(-child.pid,'SIGKILL'); } catch {}};
+    const timer = setTimeout(kill,120000);
+    let stdout='';
+    child.stdout.setEncoding('utf8').on('data',chunk=>{
+      stdout+=chunk;
+      if (stdout.length>65536) kill();
+    });
+    child.stdin.on('error',()=>{});
+    child.on('error',reject);
+    child.on('close',code=>{
+      clearTimeout(timer);
+      try {
+        const report = safeReport(stdout,request.items);
+        if (code!==0 && report.status==='catalog-open') throw Error('Incomplete check');
+        resolve(report);
+      } catch { reject(Error('Browser runtime unavailable')); }
+    });
+    child.stdin.end(JSON.stringify(request));
+  });
+}
+
+export async function auditPartners(staged, env=process.env, inspect=inspectOne) {
+  const reports = {};
+  for (const channel of Object.keys(fields)) {
+    try { reports[channel]=await inspect(requestFor(channel,staged,env)); }
+    catch { reports[channel]={status:'check-failed'}; }
+  }
+  return reports;
+}
