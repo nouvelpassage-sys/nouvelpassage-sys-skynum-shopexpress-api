@@ -1,0 +1,135 @@
+import {createHash} from 'node:crypto';
+
+const hash = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const key = value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const check = ok=>{ if (!ok) throw Error('Incomplete inventory'); };
+const goRow='div.w-100.d-flex.flex-row.align-items-center.p-3.rounded-2.flex-shrink-0';
+
+// Counts must come from the storefront, never from the number of rows we happened to load.
+export function snapshot(groups,items) {
+  check(groups.length>0 && new Set(groups.map(g=>g.name)).size===groups.length);
+  const entries=[];
+  let missingImages=0,unknownPrices=0;
+  for (const {name,total,rows} of groups) {
+    check(name && Number.isSafeInteger(total) && rows.length===total);
+    const seen=new Set();
+    for(const r of rows) {
+      check(r.id && key(r.title) && !seen.has(r.id));
+      seen.add(r.id);
+      if (!r.image) missingImages++;
+      if (!r.price) unknownPrices++;
+      entries.push({name,...r});
+    }
+  }
+  check(entries.length>0 && entries.length<=2000);
+  const fingerprints=entries.map(row=>hash(row)).sort();
+  check(new Set(fingerprints).size===entries.length);
+  return {count:entries.length,groups:groups.length,missingImages,unknownPrices,fingerprints,
+    matches:items.map(item=>entries.filter(row=>key(row.title)===key(item.title) ||
+      key(row.title).includes(key(item.sku))).length)};
+}
+
+export function difference(before,after) {
+  const old=new Set(before), current=new Set(after);
+  if(old.size!==before.length || current.size!==after.length) throw Error('Duplicate inventory key');
+  return {removedOrChanged:before.filter(f=>!current.has(f)).length,
+    addedOrChanged:after.filter(f=>!old.has(f)).length};
+}
+
+function record({text,src},channel,money) {
+  const lines=text.split(/[\n\t]/).map(s=>s.trim()).filter(Boolean);
+  const prices=lines.map(money).filter(v=>v!==null);
+  const price=prices.length===1 ? prices[0] : null;
+  const url=src ? new URL(src) : null;
+  const path=url?.protocol==='https:' ? url.hostname+url.pathname : '';
+  if(channel==='getorder') {
+    const index=lines.indexOf('code:');
+    check(index>0 && /^[a-f0-9-]{36}$/i.test(lines[index+1]));
+    return {id:lines[index+1],title:lines[index+2],price,
+      image:/^media\.getorder\.biz\/product(?:_override)?\/\d+\/image\//.test(path)?path:null};
+  }
+  if(channel==='loko') {
+    const title=lines[0].replace(/\s+\([^()]*\)$/u,'');
+    const image=/^images\.silpo\.ua\/v2\/products\//.test(path)?path:null;
+    return {id:hash([title,image]),title,price,image};
+  }
+  const id=/^files\.getorder\.biz\/product\/(\d+)\/image\//.exec(path)?.[1];
+  check(id && money(lines[0]) && prices.length===1);
+  return {id,title:lines[1],price,image:path,details:hash(lines.slice(2))};
+}
+
+async function getorder(page) {
+  const header=page.getByRole('button',{name:/Товари:\s*\d+\s*#10680/});
+  const count=async()=>Number((await header.innerText()).match(/(\d+)\s*#10680/)?.[1]);
+  const total=await count();
+  check(total>0 && total<=1000);
+  const rows=[];
+  for(let n=1;n<=Math.ceil(total/30);n++) {
+    if(n>1) await page.getByRole('button',{name:String(n),exact:true}).click();
+    const size=Math.min(30,total-rows.length);
+    await page.waitForFunction(({selector,size,last})=>{
+      const cards=[...document.querySelectorAll(selector)].filter(e=>e.innerText.includes('\ncode:\n'));
+      return cards.length===size && cards[0].innerText!==last;
+    },{selector:goRow,size,last:rows.at(-30)?.text});
+    const batch=await page.locator(goRow).evaluateAll(els=>els.filter(e=>e.innerText.includes('\ncode:\n'))
+      .map(e=>({text:e.innerText,src:e.querySelector('picture img')?.src})));
+    check(batch.length===size);
+    rows.push(...batch);
+  }
+  check(total===await count());
+  return [{name:'catalog',total,rows}];
+}
+
+async function loko(page) {
+  const buttons=page.locator('button.section-button');
+  await buttons.first().waitFor();
+  const labels=await buttons.allInnerTexts();
+  check(labels.length<=100);
+  const groups=[];
+  for (const label of labels) {
+    const total=Number(/\((\d+)\)$/.exec(label)?.[1]);
+    check(total>=0 && total<=1000);
+    if (!total) continue;
+    const target=page.getByRole('button',{name:label,exact:true});
+    if(!await page.locator('.section-item.active button.section-button').and(target).count()) await target.click();
+    const rows=[];
+    for(let n=1;n<=Math.ceil(total/20);n++) {
+      if(n>1) await page.locator('.pagination-wrapper .page-number').filter({hasText:new RegExp('^\\s*'+n+'\\s*$')}).click();
+      const size=Math.min(20,total-rows.length);
+      await page.waitForFunction(({label,size,n,previous})=>{
+        const cards=[...document.querySelectorAll('ecomui-row')];
+        return document.querySelector('.section-product-list-title')?.innerText.trim()===label &&
+          document.querySelector('.page-number.current-page')?.innerText.trim()===String(n) &&
+          cards.length===size && cards[0].innerText!==previous;
+      },{label,size,n,previous:rows.at(-20)?.text});
+      const batch=await page.locator('ecomui-row').evaluateAll(els=>els.map(e=>({text:e.innerText,src:e.querySelector('img')?.src})));
+      check(batch.length===size);
+      rows.push(...batch);
+    }
+    groups.push({name:label.replace(/ \(\d+\)$/,''),total,rows});
+  }
+  check(JSON.stringify(labels)===JSON.stringify(await buttons.allInnerTexts()));
+  return groups;
+}
+
+async function uklon(page) {
+  await page.getByRole('article').first().waitFor();
+  const groups=await page.locator('section').filter({has:page.locator('article')}).evaluateAll(sections=>
+    sections.map(section=>({
+      name:section.querySelector('h2')?.innerText,
+      total:Number(section.innerText.match(/\n(\d+) товар(?:ів|и)?\n/)?.[1]),
+      rows:[...section.querySelectorAll('article')].map(a=>({text:a.innerText,src:a.querySelector('img')?.src}))
+    })));
+  check(groups.reduce((n,g)=>n+g.rows.length,0)===await page.getByRole('article').count());
+  const labels=await page.locator('.st-tabs button.st-tab').allInnerTexts();
+  check(labels.length===groups.length && groups.every(g=>labels.includes(g.name+g.total)));
+  return groups;
+}
+
+export async function inventory(page,channel,items,money) {
+  const groups=await ({getorder,loko,uklon})[channel](page);
+  for (const group of groups) group.rows=group.rows.map(row=>record(row,channel,money));
+  if(channel==='uklon') check(new Set(groups.flatMap(g=>g.rows.map(r=>r.id))).size===
+    groups.reduce((n,g)=>n+g.rows.length,0));
+  return snapshot(groups,items);
+}

@@ -206,3 +206,25 @@ test('a temporary image error allows a later read with no sign-in on a failed do
   await tick();
   assert.deepEqual(calls,[['getorder',['BQ-100000']]]);
 });
+
+test('retain first inventory reference and per-job results across a redeploy without replaying',async t=>{
+  const {opts,dir,advance}=await preflightFixture(t);
+  const original=opts.audit;
+  let fingerprint='a'.repeat(64);
+  opts.audit=async(...args)=>{
+    const report=await original(...args);
+    report.getorder.scan={count:1,groups:1,missingImages:0,unknownPrices:0,
+      fingerprints:[fingerprint],matches:args[0].map(()=>1)};
+    return report;
+  };
+  await createPartnerPreflight(opts)();
+  advance();
+  opts.env.RAILWAY_DEPLOYMENT_ID='next';
+  fingerprint='b'.repeat(64);
+  await createPartnerPreflight(opts)();
+  const ledger=JSON.parse(await readFile(join(dir,'partner-preflight.json'),'utf8'));
+  assert.deepEqual(ledger.references.getorder,['a'.repeat(64)]);
+  assert.deepEqual(ledger.channels.getorder.inventory.delta,{removedOrChanged:1,addedOrChanged:1});
+  assert.equal(Object.values(ledger.observations)[0].getorder.candidates,1);
+  assert.equal(ledger.channels.getorder.results.length,0);
+});

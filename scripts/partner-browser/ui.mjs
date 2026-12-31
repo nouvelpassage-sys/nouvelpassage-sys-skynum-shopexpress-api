@@ -1,3 +1,4 @@
+import {inventory} from './inventory.mjs';
 export const stores = {
   getorder: {
     url:'https://partners.getorder.biz/ua/catalog/goods',
@@ -73,6 +74,14 @@ export async function inspect(page, channel, credentials, items) {
   await ready.waitFor({state:'visible'});
   const text = () => page.locator('body').innerText();
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
+  let scan;
+  try { scan=await inventory(page,channel,items,priceKop); }
+  catch { scan=null; }
+  if (channel!=='uklon' && items.length) {
+    await page.goto(site.url,{waitUntil:'domcontentloaded'});
+    await ready.waitFor({state:'visible'});
+  }
+  if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
   const results = [];
   for (const item of items) {
     if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
@@ -101,5 +110,5 @@ export async function inspect(page, channel, credentials, items) {
     if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
     results.push({sku:item.sku,result});
   }
-  return {status:'catalog-open',results};
+  return {status:'catalog-open',results,scan};
 }

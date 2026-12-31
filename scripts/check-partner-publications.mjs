@@ -40,8 +40,9 @@ async function main() {
     const {auditPartners} = await import('./partner-browser/audit.mjs');
     await preflight.ensureBrowser();
     const reports = await auditPartners(staged);
+    for (const r of Object.values(reports)) if (r.scan) delete r.scan.fingerprints;
     console.log(JSON.stringify({readOnly:true,reports}));
-    if (rows.length !== staged.length || Object.values(reports).some(r=>r.status!=='catalog-open' ||
+    if (rows.length !== staged.length || Object.values(reports).some(r=>r.status!=='catalog-open' || !r.scan || r.scan.matches.some(n=>n!==1) ||
         r.results.some(i=>i.result!=='title-price-match'))) process.exitCode=2;
   }
 }
