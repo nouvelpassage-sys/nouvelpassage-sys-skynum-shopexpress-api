@@ -21,7 +21,9 @@ export function parseAction(raw,channel,kind) {
   const r=JSON.parse(raw);
   if(r.status==='review' && reasons.has(r.reason)) {
     const phase=['archive','pictures','form','upload','save','readback'].includes(r.phase)?r.phase:undefined;
-    return {...review(r.reason),phase};
+    const point=typeof r.point==='string' && /^(forms|export|photos|actions|inventory|ui)-\d{1,4}$/.test(r.point)?r.point:undefined;
+    const issue=['covered','ambiguous','resolved'].includes(r.issue)?r.issue:undefined;
+    return {...review(r.reason),phase,point,issue};
   }
   if(kind==='create' && r.status==='verified' && uuid.test(r.id) && hex(r.catalog) &&
     (channel==='loko' || (channel==='getorder' && /^\d{1,14}$/.test(r.number)))) {

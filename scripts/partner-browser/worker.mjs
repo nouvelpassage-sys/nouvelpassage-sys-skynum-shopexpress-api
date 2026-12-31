@@ -35,7 +35,7 @@ async function start() {
       FONTCONFIG_PATH:process.env.FONTCONFIG_PATH,PATH:'/usr/bin:/bin'}
   });
   try {
-    const ctx = await browser.newContext({locale:'uk-UA',serviceWorkers:'block',acceptDownloads:false});
+    const ctx = await browser.newContext({viewport:{width:1600,height:1000},locale:'uk-UA',serviceWorkers:'block',acceptDownloads:false});
     const site = stores[channel];
     const origins = [site.url,site.login].map(url=>new URL(url).origin);
     await ctx.route('**/*',route=>{
@@ -60,7 +60,13 @@ async function start() {
           'receipt-review','price-review','unexpected-ui','invalid-content','archive-review','similar-photo',
           'duplicate','store-mismatch','export-review'].includes(error.message)?error.message:
           error.name==='TimeoutError'?'timeout':'action-review';
-        return {status:'review',reason,phase:items[0]?.phase};
+        // Never forward Playwright messages, DOM content, paths or credentials.
+        const frame=/\/(forms|export|photos|actions|inventory|ui)\.mjs:(\d{1,4}):/.exec(error.stack||'');
+        const point=frame ? frame[1]+'-'+frame[2] : undefined;
+        const issue=error.message.includes('intercepts pointer events')?'covered':
+          error.message.includes('strict mode violation')?'ambiguous':
+          error.message.includes('locator resolved to')?'resolved':undefined;
+        return {status:'review',reason,phase:items[0]?.phase,point,issue};
       }
     }
     return await inspect(page,channel,credentials,items);

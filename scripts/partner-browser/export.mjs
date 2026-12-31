@@ -30,7 +30,7 @@ export async function readReceipt(page,id,count,previous) {
   guard(time[0]==='send_menu' && stamp.test(time[1]) && time[1]!==previous,'receipt-review');
   await key(page,time[1]).click();
   await key(page,'SRV_RESPONSE').waitFor();
-  const expand=page.getByRole('button',{name:/Click to expand/});
+  const expand=page.locator('button.jsoneditor-collapsed:visible');
   await expand.first().click();
   for(const field of ['location_uniq','steps','product_request','seller_request','err','err']) {
     await key(page,field).locator('xpath=ancestor::tr[1]').locator('button.jsoneditor-collapsed').first().click();
