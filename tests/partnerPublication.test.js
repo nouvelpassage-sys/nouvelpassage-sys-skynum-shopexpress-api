@@ -268,3 +268,148 @@ test('preserve previous preview evidence separately when switching the path form
   assert.deepEqual(state.pricedReferences.uklon,fresh);
   assert.equal(state.channels.uklon.inventory.delta,null);
 });
+
+import {initialLedger,persist,deliverNext,parseAction,ledgerName} from '../scripts/partner-browser/delivery.mjs';
+import {digest,placement,receipt,onlyAddition,absent} from '../scripts/partner-browser/policy.mjs';
+import {productImage,photoFile,distance} from '../scripts/partner-browser/photos.mjs';
+
+const firstMenu=['1'.repeat(64)],nextMenu=[...firstMenu,'2'.repeat(64)];
+const firstTime='01.01.2026 11:00:00',nextTime='01.01.2026 11:01:00';
+const exampleId='00000000-0000-0000-0000-000000000001';
+
+async function deliveryFixture(t) {
+  const f=await preflightFixture(t);
+  const {dir,state,job,opts}=f;
+  const env={...opts.env,RAILWAY_SERVICE_ID:'service',RAILWAY_PROJECT_ID:'project',
+    RAILWAY_ENVIRONMENT_ID:'environment',NIGHT_CONTENT_MODE:'publish',LOKO_LOGIN:'user',LOKO_PASSWORD:'sample',
+    GETORDER_PREVIEW_LOGIN:'user',GETORDER_PREVIEW_PASSWORD:'sample'};
+  const channels={},obs={};
+  for(const name of ['getorder','loko','uklon']) {
+    channels[name]={deployment:'first',status:'catalog-open',inventory:{count:1,delta:{removedOrChanged:0,addedOrChanged:0}}};
+    obs[name]={candidates:0,result:'unresolved'};
+  }
+  const preflight={previewPathVersion:2,pricedReferences:{uklon:firstMenu},channels,
+    observations:{[digest(job.partnerPublication)]:obs}};
+  const init=(source={jobs:{},version:1})=>initialLedger(source,preflight,digest(firstMenu),firstTime,env);
+  const initial=init();
+  const read=async()=>JSON.parse(await readFile(join(dir,ledgerName),'utf8'));
+  const calls=[];
+  const args={...opts,preflight,env,client:{...opts.client,canWrite:()=>true},photo:async()=>Buffer.from('fixture'),
+    call:async(channel,item,a)=>{
+      calls.push(channel+'-'+a.kind);
+      assert.equal(item.priceKop,202800);
+      if(a.kind==='before') return {status:'clear'};
+      if(a.kind==='preview') return {status:'preview',fingerprints:nextMenu};
+      const persisted=(await read()).records[digest(job.id)];
+      assert.equal(persisted[a.kind==='export'?'uklon':channel].status,'writing');
+      if(a.kind==='export') return {status:'exported',receipt:nextTime};
+      return {status:'verified',id:exampleId,number:'42',catalog:'3'.repeat(64)};
+    }};
+  return {...f,args,initial,init,read,calls,obs,run:()=>deliverNext(args),save:()=>persist(dir,initial,true)};
+}
+
+test('opt in once only, do not replay existing jobs or write from a different deployment environment',async t=>{
+  const f=await deliveryFixture(t);
+  await f.run();
+  assert.throws(()=>f.init(f.state));
+  f.initial.excluded=[digest(f.job.id)];
+  await f.save();
+  await assert.rejects(f.save());
+  await f.run();
+  f.args.env.RAILWAY_SERVICE_ID='other';
+  await assert.rejects(f.run());
+  assert.deepEqual(f.calls,[]);
+});
+
+test('persist intent before each action, advance one menu, no duplicate after restart',async t=>{
+  const f=await deliveryFixture(t);
+  await f.save();
+  await f.run();
+  await f.run();
+  assert.deepEqual(f.calls,['uklon-before','getorder-create','uklon-preview','getorder-export','loko-create']);
+  assert.deepEqual((await f.read()).menu,nextMenu);
+  assert.equal((await f.read()).receipt,nextTime);
+  assert.equal(f.job.partnerPublication.status,'staged');
+});
+
+test('uncertain creation never repeats and does not stop LOKO',async t=>{
+  const f=await deliveryFixture(t);
+  const original=f.args.call;
+  f.args.call=async(...a)=>{
+    const r=await original(...a);
+    if(a[0]==='getorder') throw Error('untrusted message');
+    return r;
+  };
+  await f.save();await f.run();await f.run();
+  assert.deepEqual(f.calls,['uklon-before','getorder-create','loko-create']);
+  const record=(await f.read()).records[digest(f.job.id)];
+  assert.equal(record.getorder.reason,'unconfirmed');
+  assert.equal(record.loko.status,'verified');
+});
+
+test('partial or changed menu, missing receipt or stale receipt never advances the reference',async t=>{
+  for(const mode of ['changed','missing','stale']) {
+    const f=await deliveryFixture(t);
+    const original=f.args.call;
+    f.args.call=async(...a)=>{
+      const r=await original(...a);
+      if(mode==='changed' && r.status==='preview') return {...r,fingerprints:['4'.repeat(64),'5'.repeat(64)]};
+      if(r.status==='exported') return mode==='missing'?{status:'review'}:{...r,receipt:firstTime};
+      return r;
+    };
+    await f.save();await f.run();await f.run();
+    assert.equal(f.calls.filter(c=>c==='getorder-export').length,mode==='changed'?0:1);
+    assert.deepEqual((await f.read()).menu,firstMenu);
+    assert.equal((await f.read()).receipt,firstTime);
+  }
+});
+
+test('skip holds, duplicate photos, review, repriced sources, pre-existing titles and interrupted claims',async t=>{
+  for (const mode of ['hold','duplicate','source','price','candidate','interrupted','pause']) {
+    const f=await deliveryFixture(t);
+    if(mode==='hold') f.job.hold='hold';
+    if(mode==='duplicate') f.state.jobs.other={...f.job,id:'other',partnerPublication:null};
+    if(mode==='source') f.job.partnerPublication.priceKop++;
+    if(mode==='price') f.offer.price++;
+    if(mode==='candidate') for(const c of Object.values(f.obs)) c.candidates=1;
+    if(mode==='interrupted') f.initial.records[digest(f.job.id)]={snapshot:digest(f.job.partnerPublication),
+      getorder:{status:'writing'},loko:{status:'writing'}};
+    if(mode==='pause') f.initial.enabled=false;
+    await f.save();await f.run();
+    assert.deepEqual(f.calls,[]);
+  }
+});
+
+test('allow only our studio file, supported categories and scoped CDN paths',()=>{
+  const item=preparePartnerPublication(fixture().job);
+  assert.equal(placement(item).pick,'Букет');
+  const box={...item,sku:'BX-123',category:'Квіти в коробках'};
+  assert.equal(placement({...box,description:'Троянди в кошику'}).loko,'Квіти в кошику');
+  assert.equal(placement({...box,description:'Зимова хвоя та кулі'}).getorder,'Зимова історія');
+  assert.throws(()=>placement({...box,title:'https://example.org'}));
+  assert.throws(()=>placement({...box,category:'other'}));
+  assert.throws(()=>photoFile({...box,photo:'bad'}));
+  assert.ok(productImage(new URL('https://images.silpo.ua/v2/products/40x40/webp/a.png'),'loko'));
+  assert.ok(!productImage(new URL('https://images.silpo.ua.example/v2/products/40x40/webp/a.png'),'loko'));
+  assert.equal(distance(Array(2304).fill(40),Array(2304).fill(55)),15);
+  assert.throws(()=>parseAction('{"status":"verified","id":"bad"}','getorder','create'));
+});
+
+test('require correct new id, category, one price match and preservation of old menu',()=>{
+  const item=preparePartnerPublication(fixture().job);
+  const card={title:item.title,id:'42',name:'Букети',price:item.priceKop,image:'photo',fingerprint:nextMenu[1]};
+  const obs={scan:{matches:[1],count:2,fingerprints:nextMenu},results:[{result:'title-price-match'}],cards:[card]};
+  assert.equal(onlyAddition(firstMenu,obs,item,'uklon','42'),card);
+  assert.throws(()=>onlyAddition(firstMenu,obs,item,'uklon','41'));
+  assert.throws(()=>absent(obs,item));
+  card.price++;
+  assert.throws(()=>onlyAddition(firstMenu,obs,item,'uklon','42'));
+});
+
+test('verify both HTTP receipts with exact product and location counts',()=>{
+  const success='SRV_RESPONSE object {4} status : operation_success location_ids [1] location_uniq [1] 0 : '+exampleId+
+    ' steps {3} categ_request {4} product_request {4} status : operation_success type : products err {3} has_err : false resp_code : 200 resp_body : null items [8] seller_request {4} status : operation_success type : sellers err {3} has_err : false resp_code : 200 resp_body : null items [1] PAYLOAD';
+  assert.ok(receipt(success,exampleId,8));
+  for(const [from,to] of [['200','401'],['false','true'],['sellers','other'],['[8]','[7]'],['[1]','[2]'],['operation_success','fail']])
+    assert.equal(receipt(success.replace(from,to),exampleId,8),false);
+});

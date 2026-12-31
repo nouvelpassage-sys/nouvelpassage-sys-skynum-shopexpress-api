@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import shell, { inflate, setupLambdaEnvironment } from '@sparticuz/chromium';
 import { chromium } from 'playwright-core';
 import { inspect, stores } from './ui.mjs';
+import {act} from './actions.mjs';
+import {productImage} from './photos.mjs';
 import {previewPhoto} from './inventory.mjs';
 
 async function start() {
@@ -17,7 +19,8 @@ async function start() {
   }
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
-  const {channel,credentials,items=[]} = JSON.parse(input);
+  const requestData=JSON.parse(input);
+  const {channel,credentials,items=[],action}=requestData;
   if (!Object.hasOwn(stores,channel)) throw Error();
   const bin = fileURLToPath(new URL('./node_modules/@sparticuz/chromium/bin/',import.meta.url));
   await inflate(join(bin,'al2023.tar.br'));
@@ -43,11 +46,23 @@ async function start() {
         root.some(d=>url.hostname===d || url.hostname.endsWith('.'+d));
       if (url.protocol!=='https:' || url.port || !allowed ||
           ['media','font'].includes(request.resourceType()) ||
-          (request.resourceType()==='image' && !(channel==='uklon' && previewPhoto(url)))) return route.abort();
+          (request.resourceType()==='image' && !(channel==='uklon' && previewPhoto(url)) &&
+            !(action && productImage(url,channel)))) return route.abort();
       return route.continue();
     });
     const page = await ctx.newPage();
     page.setDefaultTimeout(16000);
+    if (action) {
+      const blank=await browser.newPage();
+      try { return await act(page,blank,requestData); }
+      catch(error) {
+        const reason=['partial-scan','catalog-drift','image-origin','photo-review','image-read','wrong-item',
+          'receipt-review','price-review','unexpected-ui','invalid-content','archive-review','similar-photo',
+          'duplicate','store-mismatch','export-review'].includes(error.message)?error.message:
+          error.name==='TimeoutError'?'timeout':'action-review';
+        return {status:'review',reason,phase:items[0]?.phase};
+      }
+    }
     return await inspect(page,channel,credentials,items);
   } finally { await browser.close(); }
 }

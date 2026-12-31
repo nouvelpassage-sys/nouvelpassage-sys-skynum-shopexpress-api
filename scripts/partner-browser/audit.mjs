@@ -48,13 +48,13 @@ export function safeReport(raw, items) {
   return report;
 }
 
-function inspectOne(request) {
+export function inspectOne(request,parse=safeReport) {
   return new Promise((resolve,reject)=>{
     const child = spawn('/bin/bash',[command],{
       env:{PATH:'/usr/bin:/bin'},stdio:['pipe','pipe','ignore'],detached:true
     });
     const kill = ()=>{try { process.kill(-child.pid,'SIGKILL'); } catch {}};
-    const timer = setTimeout(kill,120000);
+    const timer = setTimeout(kill,request.action?260000:120000);
     let stdout='';
     child.stdout.setEncoding('utf8').on('data',chunk=>{
       stdout+=chunk;
@@ -65,8 +65,8 @@ function inspectOne(request) {
     child.on('close',code=>{
       clearTimeout(timer);
       try {
-        const report = safeReport(stdout,request.items);
-        if (code!==0 && report.status==='catalog-open') throw Error('Incomplete check');
+        const report = parse(stdout,request.items);
+        if (code!==0 && (request.action || report.status==='catalog-open')) throw Error('Incomplete check');
         resolve(report);
       } catch { reject(Error('Browser runtime unavailable')); }
     });

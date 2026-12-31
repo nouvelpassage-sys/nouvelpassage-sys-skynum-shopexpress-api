@@ -64,7 +64,7 @@ export async function readInventory(page,channel,items,read=inventory) {
   }
 }
 
-export async function inspect(page, channel, credentials, items) {
+export async function openStore(page, channel, credentials) {
   const site = stores[channel];
   const button = name=>page.getByRole('button',{name,exact:true});
   await page.goto(site.url,{waitUntil:'domcontentloaded'});
@@ -90,6 +90,14 @@ export async function inspect(page, channel, credentials, items) {
   await ready.waitFor({state:'visible'});
   const text = () => page.locator('body').innerText();
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
+  return {status:'catalog-open'};
+}
+
+export async function inspect(page,channel,credentials,items) {
+  const access=await openStore(page,channel,credentials);
+  if(access.status!=='catalog-open') return access;
+  const site=stores[channel];
+  const text=()=>page.locator('body').innerText();
   let observation;
   try { observation=await readInventory(page,channel,items); }
   catch (error) {
