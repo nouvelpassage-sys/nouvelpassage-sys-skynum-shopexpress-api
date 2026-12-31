@@ -74,41 +74,14 @@ export async function inspect(page, channel, credentials, items) {
   await ready.waitFor({state:'visible'});
   const text = () => page.locator('body').innerText();
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
-  let scan;
-  try { scan=await inventory(page,channel,items,priceKop); }
-  catch { scan=null; }
-  if (channel!=='uklon' && items.length) {
-    await page.goto(site.url,{waitUntil:'domcontentloaded'});
-    await ready.waitFor({state:'visible'});
+  let observation;
+  try { observation=await inventory(page,channel,items,priceKop,compareVisible); }
+  catch (error) {
+    // Never fall back to an ambiguous search or repeat a login after a partial scan.
+    const issue=error.name==='TimeoutError'?'timeout':
+      ['preview-price','preview-image','preview-sections'].includes(error.message)?error.message:'incomplete';
+    observation={scan:null,issue,results:items.map(({sku})=>({sku,result:'unresolved'}))};
   }
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
-  const results = [];
-  for (const item of items) {
-    if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
-    let result = 'unresolved';
-    try {
-      if (channel === 'uklon') {
-        const article = page.getByRole('article').filter({has:button(item.title)});
-        await article.waitFor({state:'visible',timeout:4000});
-        result = compareVisible((await article.innerText()).split('\n'),item,channel);
-      } else {
-        const field = page.getByRole('textbox',{name:'Пошук',exact:true});
-        await field.fill(item.title);
-        if (channel === 'loko') {
-          await button('Знайти').click();
-          const row = page.getByRole('row').filter({has:page.getByText(item.title+' (1 шт.)',{exact:true})});
-          await row.waitFor({state:'visible',timeout:4000});
-          result = compareVisible((await row.innerText()).split(/[\n\t]/),item,channel);
-        } else {
-          await page.getByText('search: '+item.title,{exact:true}).waitFor({state:'visible',timeout:4000});
-          await page.getByText(item.title,{exact:true}).waitFor({state:'visible',timeout:4000});
-          const parts = (await text()).split('\ncode:\n');
-          if (parts.length === 2) result = compareVisible(parts[1].split('\n'),item,channel);
-        }
-      }
-    } catch { /* Missing, duplicated or changed markup never authorizes creation. */ }
-    if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
-    results.push({sku:item.sku,result});
-  }
-  return {status:'catalog-open',results,scan};
+  return {status:'catalog-open',...observation};
 }

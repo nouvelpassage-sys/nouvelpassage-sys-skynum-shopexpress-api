@@ -36,9 +36,21 @@ export function difference(before,after) {
     addedOrChanged:after.filter(f=>!old.has(f)).length};
 }
 
+export function previewPhoto(url) {
+  return url.origin==='https://files.getorder.biz' && !url.username && !url.password &&
+    /^\/product\/\d+\/image\/\d+\/\d+\/\d+\/[\w.-]+\.(?:webp|jpe?g|png)$/i.test(url.pathname);
+}
+
+export function inventoryPrice(line,money) {
+  const pair=line.split(/\s+-\s+/);
+  if(pair.length!==2) return money(line);
+  const low=money(pair[0]+' ₴'),high=money(pair[1]);
+  return low===high ? low : null;
+}
+
 function record({text,src},channel,money) {
   const lines=text.split(/[\n\t]/).map(s=>s.trim()).filter(Boolean);
-  const prices=lines.map(money).filter(v=>v!==null);
+  const prices=lines.map(l=>inventoryPrice(l,money)).filter(v=>v!==null);
   const price=prices.length===1 ? prices[0] : null;
   const url=src ? new URL(src) : null;
   const path=url?.protocol==='https:' ? url.hostname+url.pathname : '';
@@ -54,7 +66,8 @@ function record({text,src},channel,money) {
     return {id:hash([title,image]),title,price,image};
   }
   const id=/^files\.getorder\.biz\/product\/(\d+)\/image\//.exec(path)?.[1];
-  check(id && money(lines[0]) && prices.length===1);
+  if (!id) throw Error('preview-image');
+  if (!money(lines[0]) || prices.length!==1) throw Error('preview-price');
   return {id,title:lines[1],price,image:path,details:hash(lines.slice(2))};
 }
 
@@ -114,6 +127,12 @@ async function loko(page) {
 
 async function uklon(page) {
   await page.getByRole('article').first().waitFor();
+  await page.waitForFunction(()=>{
+    const tabs=[...document.querySelectorAll('.st-tabs button.st-tab')];
+    const sections=[...document.querySelectorAll('section')].filter(s=>s.querySelector('article'));
+    return tabs.length>0 && sections.length===tabs.length &&
+      sections.every(s=>tabs.some(t=>t.innerText===s.querySelector('h2')?.innerText+s.querySelectorAll('article').length));
+  });
   const groups=await page.locator('section').filter({has:page.locator('article')}).evaluateAll(sections=>
     sections.map(section=>({
       name:section.querySelector('h2')?.innerText,
@@ -122,14 +141,26 @@ async function uklon(page) {
     })));
   check(groups.reduce((n,g)=>n+g.rows.length,0)===await page.getByRole('article').count());
   const labels=await page.locator('.st-tabs button.st-tab').allInnerTexts();
-  check(labels.length===groups.length && groups.every(g=>labels.includes(g.name+g.total)));
+  if (labels.length!==groups.length || !groups.every(g=>labels.includes(g.name+g.total))) throw Error('preview-sections');
   return groups;
 }
 
-export async function inventory(page,channel,items,money) {
+export function reconcileRows(groups,channel,items,money,compare) {
+  const rows=groups.flatMap(g=>g.rows);
+  const records=groups.map(g=>({...g,rows:g.rows.map(row=>record(row,channel,money))}));
+  const entries=records.flatMap(g=>g.rows);
+  if (channel==='uklon') check(new Set(entries.map(r=>r.id)).size===entries.length);
+  const scan=snapshot(records,items);
+  const results=items.map((item,i)=>{
+    const index=entries.findIndex(r=>r.title===item.title);
+    const result=scan.matches[i]===1 && index>=0 ?
+      compare(rows[index].text.split(/[\n\t]/),item,channel) : 'unresolved';
+    return {sku:item.sku,result};
+  });
+  return {scan,results};
+}
+
+export async function inventory(page,channel,items,money,compare) {
   const groups=await ({getorder,loko,uklon})[channel](page);
-  for (const group of groups) group.rows=group.rows.map(row=>record(row,channel,money));
-  if(channel==='uklon') check(new Set(groups.flatMap(g=>g.rows.map(r=>r.id))).size===
-    groups.reduce((n,g)=>n+g.rows.length,0));
-  return snapshot(groups,items);
+  return reconcileRows(groups,channel,items,money,compare);
 }
