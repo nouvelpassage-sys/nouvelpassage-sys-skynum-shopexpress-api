@@ -24,14 +24,25 @@ export function requestFor(channel, staged, env) {
 }
 
 export function safeReport(raw, items) {
-  const {status,results}=JSON.parse(raw);
+  const {status,results,scan}=JSON.parse(raw);
   if (!statuses.has(status)) throw Error('Unknown browser status');
   if (status !== 'catalog-open') return {status};
   if (!Array.isArray(results) || results.length !== items.length) throw Error('Partial read');
-  return {status,results:results.map(({sku,result},index)=>{
+  const report={status,results:results.map(({sku,result},index)=>{
     if (sku !== items[index].sku || !verdicts.has(result)) throw Error('Invalid read');
     return {sku,result};
   })};
+  if (!scan) return report;
+  const {count,groups,missingImages,unknownPrices,fingerprints,matches}=scan;
+  const valid=n=>Number.isSafeInteger(n) && n>=0 && n<=count;
+  if (!valid(count) || count<1 || count>2000 || !valid(groups) || groups<1 ||
+      !valid(missingImages) || !valid(unknownPrices) || !Array.isArray(fingerprints) ||
+      fingerprints.length!==count || new Set(fingerprints).size!==count ||
+      fingerprints.some(f=>typeof f!=='string' || !/^[a-f0-9]{64}$/.test(f)) ||
+      !Array.isArray(matches) || matches.length!==items.length || !matches.every(valid))
+    throw Error('Invalid inventory');
+  report.scan={count,groups,missingImages,unknownPrices,fingerprints,matches};
+  return report;
 }
 
 function inspectOne(request) {
@@ -44,7 +55,7 @@ function inspectOne(request) {
     let stdout='';
     child.stdout.setEncoding('utf8').on('data',chunk=>{
       stdout+=chunk;
-      if (stdout.length>65536) kill();
+      if (stdout.length>196608) kill();
     });
     child.stdin.on('error',()=>{});
     child.on('error',reject);

@@ -1,3 +1,4 @@
+import {difference} from './inventory.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
@@ -104,7 +105,25 @@ export function createPartnerPreflight({queue,client,env=process.env,now=Date.no
         const reports=await audit(items,env,undefined,[channel]);
         const report=reports[channel];
         if(report.status==='catalog-open') checked.push(...ready.map(j=>digest(j.partnerPublication)));
-        const result={...report,review:ready.length-items.length};
+        const {scan,...access}=report;
+        const result={...access,review:ready.length-items.length};
+        if (scan) {
+          const {fingerprints,...summary}=scan;
+          state.references??={};
+          const prior=state.references[channel];
+          if (!prior) state.references[channel]=fingerprints;
+          result.inventory={...summary,delta:prior ? difference(prior,fingerprints) : null};
+        } else if (report.status==='catalog-open') result.inventory='incomplete';
+        // Keep evidence for all jobs across batches and restarts. Never infer absence or delivery.
+        state.observations??={};
+        for (const job of ready) {
+          const key=digest(job.partnerPublication);
+          const index=items.indexOf(validated.get(job));
+          state.observations[key]??={};
+          state.observations[key][channel]={at:state.channels[channel].at,
+            result:index<0?'source-review':report.results?.[index]?.result??report.status,
+            candidates:scan?.matches[index]??null};
+        }
         Object.assign(state.channels[channel],result);
         await save();
         log(JSON.stringify({partnerPreflight:channel,readOnly:true,...result}));

@@ -61,3 +61,44 @@ test('do not echo arbitrary browser output or treat partial reads as success',as
   assert.equal(reports.uklon.status,'login-required');
   assert.equal(JSON.stringify(reports).includes('private'),false);
 });
+
+import {snapshot,difference} from '../scripts/partner-browser/inventory.mjs';
+
+const exampleRow={id:'row',title:'Ex-ample',price:100000,image:'one'};
+const catalog=rows=>snapshot([{name:'group',total:rows.length,rows}],staged);
+
+test('guard against partial catalogs, repeated rows, empty or ambiguous groups',()=>{
+  assert.throws(()=>catalog([]));
+  assert.throws(()=>catalog([exampleRow,exampleRow]));
+  const group={name:'group',total:2,rows:[exampleRow]};
+  assert.throws(()=>snapshot([group],staged));
+  group.total=1;
+  assert.throws(()=>snapshot([group,group],staged));
+  assert.deepEqual(catalog([exampleRow,{...exampleRow,id:'other',title:'EXAMPLE'}]).matches,[2]);
+  const uncertain=catalog([{...exampleRow,price:null,image:null,title:'Something BQ-999'}]);
+  assert.equal(uncertain.missingImages,1);
+  assert.equal(uncertain.unknownPrices,1);
+  assert.deepEqual(uncertain.matches,[1]);
+});
+
+test('track edits and removals separately from new products, including manual prices and photos',()=>{
+  const old=catalog([exampleRow]).fingerprints;
+  const other={...exampleRow,id:'another',title:'Second'};
+  const both=catalog([other,exampleRow]).fingerprints;
+  assert.deepEqual(difference(old,both),{removedOrChanged:0,addedOrChanged:1});
+  assert.deepEqual(difference(both,old),{removedOrChanged:1,addedOrChanged:0});
+  assert.deepEqual(difference(both,catalog([exampleRow,other]).fingerprints),{removedOrChanged:0,addedOrChanged:0});
+  for (const change of [{price:120000},{id:'else'},{title:'Else'},{image:'changed'}]) {
+    assert.deepEqual(difference(old,catalog([{...exampleRow,...change}]).fingerprints),{removedOrChanged:1,addedOrChanged:1});
+  }
+  assert.throws(()=>difference([...old,...old],old));
+});
+
+test('only validated inventory hashes, counters and aligned candidates leave the worker',()=>{
+  const scan=catalog([exampleRow]);
+  const read=fields=>safeReport(JSON.stringify({status:'catalog-open',results:[{sku:staged[0].sku,result:'unresolved'}],
+    scan:{...scan,...fields}}),staged);
+  assert.deepEqual(read({extra:'hidden'}).scan,scan);
+  for(const bad of [{count:0},{count:'1'},{matches:[]},{matches:[2]},{fingerprints:['private']},
+    {groups:-1},{unknownPrices:-1},{missingImages:2}]) assert.throws(()=>read(bad));
+});
