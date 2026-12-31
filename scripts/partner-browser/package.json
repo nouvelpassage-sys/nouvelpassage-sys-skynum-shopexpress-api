@@ -1,0 +1,16 @@
+{
+  "name": "nouvel-partner-browser",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@deepseek-ai/node-addon-landlock-run": "0.1.1",
+    "@sparticuz/chromium": "158.0.1",
+    "playwright-core": "1.66.1"
+  },
+  "optionalDependencies": {
+    "node-linux-x64": "24.24.0"
+  }
+}
