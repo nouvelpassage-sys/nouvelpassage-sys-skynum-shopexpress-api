@@ -88,6 +88,10 @@ export async function openStore(page, channel, credentials) {
     if (!onRoute(page.url(),site.url)) await page.goto(site.url,{waitUntil:'domcontentloaded'});
   }
   await ready.waitFor({state:'visible'});
+  // The store label can arrive later than the menu controls.
+  if(onRoute(page.url(),site.url)) await page.waitForFunction(
+    pattern=>new RegExp(pattern).test(document.body.innerText),site.identity.source,{timeout:12000}
+  ).catch(()=>{});
   const text = () => page.locator('body').innerText();
   if (!onRoute(page.url(),site.url) || !site.identity.test(await text())) return {status:'store-mismatch'};
   return {status:'catalog-open'};

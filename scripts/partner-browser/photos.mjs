@@ -65,13 +65,18 @@ export function distance(a,b) {
 
 export async function checkPictures(blank,channel,item,rows,existing=false) {
   const expected=await samples(blank,item.photo);
-  const sources=[...new Set(rows.map(r=>r.src))];
+  let sources=[...new Set(rows.map(r=>r.src))];
+  if(existing==='probe') {
+    guard(sources.every(src=>productImage(new URL(src),channel)),'image-origin');
+    const matches=rows.filter(r=>r.title===item.title && r.price===item.priceKop);
+    guard(matches.length>0,'wrong-item');
+    sources=[matches[0].src];
+  }
   guard(sources.length>0,'photo-review');
   for(let start=0;start<sources.length;start+=5) {
     const values=await Promise.all(sources.slice(start,start+5).map(src=>thumbnail(blank,src,channel)));
     for(const pixels of values) {
       const delta=distance(expected,pixels);
-      if(existing==='probe') continue;
       if(existing) guard(delta<55,'photo-review');
       else guard(delta>21,'similar-photo');
     }

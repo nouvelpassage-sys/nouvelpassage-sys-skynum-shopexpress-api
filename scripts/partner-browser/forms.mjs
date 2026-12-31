@@ -5,7 +5,7 @@ import {photoFile,checkPictures} from './photos.mjs';
 const text=(root,name)=>root.getByText(name,{exact:true});
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
 const tidy=value=>value.replace(/\s+/g,' ').trim();
-const money=item=>(item.priceKop/100).toFixed(2);
+const money=item=>String(item.priceKop/100);
 const atStore=async(page,channel,url=stores[channel].url)=>{
   guard(onRoute(page.url(),url) && stores[channel].identity.test(await page.locator('body').innerText()),'store-mismatch');
 };
@@ -48,7 +48,7 @@ async function getorder(page,item,submit) {
   await button(chooser,'Застосувати').click();
   const form=page.getByRole('dialog').filter({hasText:'Створення нового товару'});
   await text(form,where.getorder).waitFor();
-  const input=name=>form.getByPlaceholder(name,{exact:true});
+  const input=name=>form.getByRole('textbox',{name,exact:true});
   const title=input('Введіть сюди назву товару'),desc=input('Введіть опис'),price=input('Введіть ціну');
   await title.fill(item.title);
   await desc.fill(item.description);
@@ -112,6 +112,11 @@ async function loko(page,item,submit) {
   }
   await text(page,'Головна категорія').click();
   await text(page.getByRole('treeitem',{name:where.loko,exact:true}),where.loko).click();
+  const selected=page.getByRole('radio',{name:where.loko,exact:true});
+  guard(await selected.isChecked());
+  await button(page,'Застосувати').click();
+  await selected.waitFor({state:'hidden'});
+  await text(page,where.loko).waitFor();
   await atStore(page,'loko',path);
   guard(await name.inputValue()===item.title && await unit.inputValue()==='1 шт.' &&
     tidy(await editor.innerText())===tidy(item.description) && await text(page,where.loko).isVisible(),'invalid-content');

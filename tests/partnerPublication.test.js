@@ -413,3 +413,11 @@ test('verify both HTTP receipts with exact product and location counts',()=>{
   for(const [from,to] of [['200','401'],['false','true'],['sellers','other'],['[8]','[7]'],['[1]','[2]'],['operation_success','fail']])
     assert.equal(receipt(success.replace(from,to),exampleId,8),false);
 });
+
+test('partner diagnostics retain only known code positions and safe action hints',()=>{
+  const review=(point,issue)=>JSON.parse(JSON.stringify(parseAction(JSON.stringify({
+    status:'review',reason:'timeout',phase:'form',point,issue,stack:'private'
+  }),'loko','probe')));
+  assert.deepEqual(review('forms-39','covered'),{status:'review',reason:'timeout',phase:'form',point:'forms-39',issue:'covered'});
+  assert.deepEqual(review('forms-39-private','private'),{status:'review',reason:'timeout',phase:'form'});
+});
