@@ -1,3 +1,4 @@
+import {deliverNext} from './delivery.mjs';
 import {difference} from './inventory.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -25,6 +26,10 @@ export async function ensureBrowser() {
 }
 
 export async function checkPhoto(item,fetchImpl=fetch) {
+  return Boolean(await studioPhoto(item,fetchImpl));
+}
+
+export async function studioPhoto(item,fetchImpl=fetch) {
   if (!/^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/[^?#\s]+$/i.test(item.photoUrl)) return false;
   const url = new URL(item.photoUrl);
   if (!/^\/[a-z0-9_-]+\/image\/upload\//i.test(url.pathname)) return false;
@@ -33,17 +38,19 @@ export async function checkPhoto(item,fetchImpl=fetch) {
     await response.body?.cancel();
     return false;
   }
+  const parts=[];
   let bytes = 0;
   const hash = createHash('sha256');
   for await (const chunk of response.body) {
     bytes+=chunk.length;
     if (bytes>12*1024*1024) return false;
     hash.update(chunk);
+    parts.push(chunk);
   }
-  return bytes>0 && hash.digest('hex')===item.photoSha256;
+  return bytes>0 && hash.digest('hex')===item.photoSha256 ? Buffer.concat(parts) : null;
 }
 
-// This companion only records observations. It never modifies queue.json or partner catalogs.
+// One lock covers the read pass and any separately activated partner delivery.
 export function createPartnerPreflight({queue,client,env=process.env,now=Date.now,ensure=ensureBrowser,
   audit=auditPartners,photo=checkPhoto,log=console.log}) {
   const path=join(queue.dir,'partner-preflight.json');
@@ -80,7 +87,9 @@ export function createPartnerPreflight({queue,client,env=process.env,now=Date.no
         // Never retry a rejected login, unexpected shop, or interrupted attempt on a timer.
         return previous.status==='catalog-open' && jobs.some(j=>!previous.checked.includes(digest(j.partnerPublication)));
       });
-      if(!pending.length) return;
+      const deliver=()=>jobs.length && env.NIGHT_CONTENT_MODE==='publish' ?
+        deliverNext({queue,client,preflight:state,env,photo:studioPhoto,log,now}) : undefined;
+      if(!pending.length) { await deliver(); return; }
       const rows=pending.map(channel=>({channel,jobs:jobs.filter(j=>
         !state.channels[channel]?.checked?.includes(digest(j.partnerPublication))).slice(0,4)}));
       const batch=[...new Set(rows.flatMap(r=>r.jobs))];
@@ -138,6 +147,7 @@ export function createPartnerPreflight({queue,client,env=process.env,now=Date.no
         await save();
         log(JSON.stringify({partnerPreflight:channel,readOnly:true,...result}));
       }
+      await deliver();
     } finally {
       try { if(release) await release(); } finally { busy=false; }
     }

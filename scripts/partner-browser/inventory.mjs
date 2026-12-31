@@ -176,7 +176,11 @@ export function reconcileRows(groups,channel,items,money,compare) {
       compare(rows[index].text.split(/[\n\t]/),item,channel) : 'unresolved';
     return {sku:item.sku,result};
   });
-  return {scan,results};
+  // Process-local only. Audit IPC sends neither page text nor image URLs.
+  const result={scan,results};
+  const cards=records.flatMap(g=>g.rows.map(row=>({name:g.name,...row})));
+  Object.defineProperty(result,'cards',{value:cards.map((r,i)=>({...r,...rows[i],fingerprint:hash(r)}))});
+  return result;
 }
 
 export async function inventory(page,channel,items,money,compare) {
