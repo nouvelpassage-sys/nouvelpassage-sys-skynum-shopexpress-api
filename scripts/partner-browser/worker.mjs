@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import shell, { inflate, setupLambdaEnvironment } from '@sparticuz/chromium';
 import { chromium } from 'playwright-core';
 import { inspect, stores } from './ui.mjs';
+import {previewPhoto} from './inventory.mjs';
 
 async function start() {
   if (!process.getuid() || !/^\/tmp\/nouvel-check\.[a-zA-Z0-9]+$/.test(tmpdir())) throw Error();
@@ -41,7 +42,8 @@ async function start() {
       const allowed = request.isNavigationRequest() ? origins.includes(url.origin) :
         root.some(d=>url.hostname===d || url.hostname.endsWith('.'+d));
       if (url.protocol!=='https:' || url.port || !allowed ||
-          ['image','media','font'].includes(request.resourceType())) return route.abort();
+          ['media','font'].includes(request.resourceType()) ||
+          (request.resourceType()==='image' && !(channel==='uklon' && previewPhoto(url)))) return route.abort();
       return route.continue();
     });
     const page = await ctx.newPage();

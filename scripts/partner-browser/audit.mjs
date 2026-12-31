@@ -24,7 +24,7 @@ export function requestFor(channel, staged, env) {
 }
 
 export function safeReport(raw, items) {
-  const {status,results,scan}=JSON.parse(raw);
+  const {status,results,scan,issue}=JSON.parse(raw);
   if (!statuses.has(status)) throw Error('Unknown browser status');
   if (status !== 'catalog-open') return {status};
   if (!Array.isArray(results) || results.length !== items.length) throw Error('Partial read');
@@ -32,7 +32,10 @@ export function safeReport(raw, items) {
     if (sku !== items[index].sku || !verdicts.has(result)) throw Error('Invalid read');
     return {sku,result};
   })};
-  if (!scan) return report;
+  if (!scan) {
+    if (['timeout','incomplete','preview-price','preview-image','preview-sections'].includes(issue)) report.issue=issue;
+    return report;
+  }
   const {count,groups,missingImages,unknownPrices,fingerprints,matches}=scan;
   const valid=n=>Number.isSafeInteger(n) && n>=0 && n<=count;
   if (!valid(count) || count<1 || count>2000 || !valid(groups) || groups<1 ||

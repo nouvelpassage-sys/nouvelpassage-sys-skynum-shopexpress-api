@@ -102,3 +102,37 @@ test('only validated inventory hashes, counters and aligned candidates leave the
   for(const bad of [{count:0},{count:'1'},{matches:[]},{matches:[2]},{fingerprints:['private']},
     {groups:-1},{unknownPrices:-1},{missingImages:2}]) assert.throws(()=>read(bad));
 });
+
+import {inventoryPrice,previewPhoto,reconcileRows} from '../scripts/partner-browser/inventory.mjs';
+
+test('keep equal variant endpoints in the inventory, never collapse a real range',()=>{
+  assert.equal(inventoryPrice('1 551,00 - 1 551,00 ₴',priceKop),155100);
+  assert.equal(inventoryPrice('1 551,00 - 2 551,00 ₴',priceKop),null);
+  assert.equal(inventoryPrice('0 - 0 ₴',priceKop),null);
+  assert.equal(inventoryPrice('1200 ₴',priceKop),120000);
+});
+
+test('only allow HTTPS preview product images at the scoped CDN origin',()=>{
+  const url='https://files.getorder.biz/product/12/image/13/1200/1200/photo.webp?v=2';
+  assert.ok(previewPhoto(new URL(url)));
+  for (const bad of [url.replace('https','http'),url.replace('biz','biz.example'),url.replace('/product/','/other/'),
+    url.replace('//','//user@'),url.replace('.webp','.html')]) assert.equal(previewPhoto(new URL(bad)),false);
+});
+
+test('reconcile against the same complete inventory without reopening the store',()=>{
+  const cases={
+    loko:{text:'Example (1 шт.)\nDescription\nДоступний\n1200 ₴',src:'https://images.silpo.ua/v2/products/x.webp'},
+    getorder:{text:'0\nCategory\ncode:\n00000000-0000-0000-0000-000000000001\nExample\nВ продажі\n1 200,00 ₴',
+      src:'https://media.getorder.biz/product_override/12/image/a.jpeg'},
+    uklon:{text:'1 200,00 ₴\nExample\nDescription',src:'https://files.getorder.biz/product/12/image/13/1200/1200/photo.webp'}
+  };
+  for(const [channel,row] of Object.entries(cases)){
+    const read=rows=>reconcileRows([{name:'Category',total:rows.length,rows}],channel,staged,priceKop,compareVisible);
+    assert.equal(read([row]).results[0].result,'title-price-match');
+    assert.equal(read([{...row,text:row.text.replace('200','400')}]).results[0].result,'price-conflict');
+    assert.throws(()=>read([row,row]));
+    assert.equal(read([{...row,text:row.text.replace('Example','Another')}]).results[0].result,'unresolved');
+  }
+  assert.throws(()=>reconcileRows([{name:'Category',total:1,rows:[{...cases.uklon,src:''}]}],
+    'uklon',staged,priceKop,compareVisible));
+});
