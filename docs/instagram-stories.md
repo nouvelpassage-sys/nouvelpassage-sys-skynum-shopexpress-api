@@ -25,3 +25,20 @@ Inspect durable `night-content/queue.json` → `instagram`: `nextAt`, `status`, 
 Trial story 18138088858759316 is already published as SalesBox offer f7fccfec-9758-46ae-b44d-0d0b1d7d47b2. Never re-import it under another identity.
 
 Deployment remains pending credential approval and lifetime validation. Local automated tests use mocked providers; they are not proof of unattended production operation.
+
+## Partner publication staging
+
+In publish mode the same transaction that confirms a new Instagram SalesBox offer stores a private
+`job.partnerPublication` record on the existing volume. Both normal and recovered writes use this path.
+There is no backfill. Review records have no routable payload. Staged records retain the verified
+source, SalesBox identity, copy, exact studio image and UAH amounts in kopecks. Uklon depends on
+GetOrder and shares the same once-marked-up price. No new public route or partner credentials.
+
+From the running container, `node scripts/check-partner-publications.mjs` compares staged records with
+the live SalesBox catalog. A single SKU argument performs a read-only historical audit and creates
+no jobs. An empty result means no new records have been staged. A check failure is not an empty result.
+
+Staging is not delivery. Partner writes still belong to the existing operator until integration access
+and per-store readback are verified. Do not replay staged records as new writes. Reconcile each channel
+with its live catalog and the publication journal, preserving manual prices and external IDs. A missing
+offer in a LOKO replacement snapshot can disable that offer. Never submit one new item as a full menu.

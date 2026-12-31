@@ -1,3 +1,4 @@
+import { preparePartnerPublication } from './partnerPublication.js';
 import { NightContentQueue, NightContentWorker } from './nightContentQueue.js';
 import { createNightPreparation } from './nightPreparation.js';
 import { createNightSalesBoxAdapter } from './nightSalesBoxAdapter.js';
@@ -26,5 +27,8 @@ export function createNightRuntime({ config, dataDir, telegram, store, contentCl
   const adapters = config.mode === 'publish' ? {
     salesbox: createNightSalesBoxAdapter({client:salesBox,store,queue,now,publicationAllowed})
   } : {};
-  return { queue, worker: new NightContentWorker({queue,prepare,adapters,now,publicationAllowed,batchIntervalMs:CONTENT_BATCH_INTERVAL_MS}) };
+  return { queue, worker: new NightContentWorker({
+    queue, prepare, adapters, now, publicationAllowed, batchIntervalMs: CONTENT_BATCH_INTERVAL_MS,
+    preparePartner: config.mode === 'publish' ? preparePartnerPublication : undefined
+  }) };
 }
