@@ -2,21 +2,49 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { readNightCatalog, reconcileNightOffer } from './nightSalesBoxCatalog.js';
-import { fingerprintPhoto, similarPhoto } from './nightPhotoFingerprint.js';
+import { fingerprintCatalogPhoto, similarPhoto } from './nightPhotoFingerprint.js';
 import { isKyivNight } from './nightContentQueue.js';
+
+const originalHosts = new Set([
+  'res.cloudinary.com', 'sales-box-photos.s3-eu-central-1.amazonaws.com',
+  'www.nouvelamour.kiev.ua', 'd3og57k1dk4307.cloudfront.net'
+]);
+
+function catalogPhotoUrl(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error('Unverified image origin');
+  if (originalHosts.has(url.hostname)) return url;
+  // Only the store's own image paths. Never trust arbitrary CDN tenants or redirects.
+  const salesBox = ['dls6xvbx9xm06.cloudfront.net', 'photos.salesbox.me'].includes(url.hostname) &&
+    /^\/nouvelflowersnow\/(original|preview|previewBig)\/services\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname);
+  const aroma = url.hostname === 'www.nouvelamour-aroma.com.ua' &&
+    /^\/wp-content\/uploads\/\d{4}\/\d{2}\/[a-z0-9_.-]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname);
+  if ((!salesBox && !aroma) || url.search || url.hash) throw new Error('Unverified image origin');
+  return url;
+}
+
+async function fetchPhoto(fetchImpl, url) {
+  const get = () => fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+  let response;
+  try { response = await get(); }
+  catch (error) {
+    if (error.name !== 'TimeoutError' && !['ECONNRESET','ETIMEDOUT','EAI_AGAIN'].includes(error.cause?.code)) throw error;
+    return get();
+  }
+  if (![500,502,503,504].includes(response.status)) return response;
+  await response.body?.cancel();
+  return get();
+}
 
 export function createNightSalesBoxAdapter({ client, store, queue, publicationAllowed = isKyivNight, now = () => new Date(), fetchImpl = fetch }) {
   const dir = join(queue.dir, 'photo-fingerprints');
   async function remoteFingerprint(offer) {
-    // Origins observed in the complete production catalog, 2026-11-21.
-    // Other origins/redirects require review, never an optimistic uniqueness result.
-    const url = new URL(offer.originalURL || offer.previewURL || '');
-    if (url.protocol !== 'https:' || !['res.cloudinary.com', 'sales-box-photos.s3-eu-central-1.amazonaws.com', 'www.nouvelamour.kiev.ua', 'd3og57k1dk4307.cloudfront.net'].includes(url.hostname) || url.username || url.password || url.port) throw new Error('Unverified image origin');
+    const url = catalogPhotoUrl(offer.originalURL || offer.previewURL || '');
     const key = createHash('sha256').update(`${url.href}|${offer.updatedAt ?? ''}`).digest('hex');
     const path = join(dir, `${key}.json`);
     try { return JSON.parse(await readFile(path,'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+    const response = await fetchPhoto(fetchImpl, url);
     if (!response.ok || !response.body) throw new Error('Catalog photo unavailable');
     const chunks = []; let size = 0;
     for await (const chunk of response.body) {
@@ -24,7 +52,7 @@ export function createNightSalesBoxAdapter({ client, store, queue, publicationAl
       if (size > 12*1024*1024) throw new Error('Catalog photo too large');
       chunks.push(chunk);
     }
-    const result = fingerprintPhoto(Buffer.concat(chunks));
+    const result = await fingerprintCatalogPhoto(Buffer.concat(chunks));
     await mkdir(dir,{recursive:true});
     const temp = `${path}.${randomUUID()}.tmp`;
     await writeFile(temp,JSON.stringify(result));
