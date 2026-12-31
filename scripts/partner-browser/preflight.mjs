@@ -114,6 +114,11 @@ export function createPartnerPreflight({queue,client,env=process.env,now=Date.no
           // Keep older observations, including rows for which no price could be parsed.
           // Only compare like-for-like sets once every price and image path is known.
           state.pricedReferences??={};
+          if (channel==='uklon' && !state.previewPathVersion) {
+            if (state.pricedReferences.uklon) state.timestampedPreview=state.pricedReferences.uklon;
+            delete state.pricedReferences.uklon;
+            state.previewPathVersion=2;
+          }
           const prior=state.pricedReferences[channel];
           const complete=!summary.unknownPrices && !summary.missingImages;
           if (complete && !prior) state.pricedReferences[channel]=fingerprints;

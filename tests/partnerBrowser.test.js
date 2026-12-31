@@ -166,3 +166,14 @@ test('retry a timed out LOKO catalog read at most once in the same shop',async()
     assert.equal(visits,['recover','changed-shop','timeout-again'].includes(scenario)?1:0);
   }
 });
+
+test('ignore only the matching product preview minute stamp, keep price, photo path and identity changes',()=>{
+  const preview=(file,price='1200',id='12',size=1200)=>reconcileRows([{name:'Preview',total:1,rows:[
+    {text:price+' ₴\nExample',src:'https://files.getorder.biz/product/'+id+'/image/13/'+size+'/1200/'+file+'.webp'}
+  ]}],'uklon',staged,priceKop,compareVisible).scan.fingerprints;
+  const first=preview('12202612310626');
+  assert.deepEqual(first,preview('12202612310647'));
+  for(const other of [preview('13202612310647'),preview('12202612310647','1201'),
+    preview('12202612310647','1200','13'),preview('12202612310647','1200','12',800),
+    preview('12202612310690'),preview('alt')]) assert.notDeepEqual(other,first);
+});
