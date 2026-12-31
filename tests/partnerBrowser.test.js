@@ -28,3 +28,36 @@ test('partial, missing or duplicate rows do not authorize creation or mark publi
     assert.equal(compareVisible(lines,item,'getorder'),'unresolved');
   }
 });
+
+import {requestFor,safeReport,auditPartners} from '../scripts/partner-browser/audit.mjs';
+const staged = [{status:'staged',sku:'BQ-999',title:'Example',priceKop:120000,photoUrl:'private'}];
+
+test('send only one login and the checked product fields to each process',()=>{
+  const env={GETORDER_LOGIN:'user',GETORDER_PASSWORD:'example',OTHER:'not-shared'};
+  assert.deepEqual(requestFor('getorder',staged,env),{channel:'getorder',credentials:{user:'user',password:'example'},
+    items:[{sku:'BQ-999',title:'Example',priceKop:120000}]});
+  for(const other of ['uklon','loko']) assert.equal(requestFor(other,staged,env).credentials,undefined);
+  for(const items of [[...staged,...staged],[{...staged[0],status:'review'}]]) {
+    assert.throws(()=>requestFor('getorder',items,env));
+  }
+  assert.throws(()=>requestFor('loko',staged,{LOKO_LOGIN:'partial'}));
+});
+
+test('do not echo arbitrary browser output or treat partial reads as success',async()=>{
+  const ok={sku:'BQ-999',result:'title-price-match',secret:'hidden'};
+  const raw=results=>JSON.stringify({status:'catalog-open',results,other:'hidden'});
+  assert.deepEqual(safeReport(raw([ok]),staged),{status:'catalog-open',results:[{sku:ok.sku,result:ok.result}]});
+  for (const rows of [[],[ok,ok],[{...ok,sku:'BQ-000'}],[{...ok,result:'published'}]]) {
+    assert.throws(()=>safeReport(raw(rows),staged));
+  }
+  const calls=[];
+  const reports=await auditPartners(staged,{},async req=>{
+    calls.push(req.channel);
+    if(req.channel==='getorder') throw Error('private');
+    return {status:'login-required'};
+  });
+  assert.deepEqual(calls,['getorder','loko','uklon']);
+  assert.equal(reports.getorder.status,'check-failed');
+  assert.equal(reports.uklon.status,'login-required');
+  assert.equal(JSON.stringify(reports).includes('private'),false);
+});

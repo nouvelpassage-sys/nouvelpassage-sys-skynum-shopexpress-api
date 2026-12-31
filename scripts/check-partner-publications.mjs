@@ -7,7 +7,8 @@ import {checkPartnerPublication} from '../src/productAssistant/partnerPublicatio
 
 // Private, read-only. Default to the new handoffs only. A specific SKU can audit a past publication.
 async function main() {
-  const [sku, ...extra] = process.argv.slice(2);
+  const browser = process.argv[2] === '--browser';
+  const [sku, ...extra] = process.argv.slice(browser ? 3 : 2);
   if (extra.length || (sku !== undefined && !/^[A-Z0-9-]{2,60}$/.test(sku))) throw Error('Invalid SKU');
   const {dataDir, salesBox} = readBotConfig();
   const {chatId} = readNightConfig();
@@ -16,18 +17,26 @@ async function main() {
   const rows = Object.values(state.jobs).filter(j=> j.provenance?.kind === 'instagram-story' &&
     (sku ? j.preparation?.result?.draft?.sku === sku && j.status === 'published' : Boolean(j.partnerPublication)));
   if (sku && rows.length !== 1) throw Error('Ambiguous or missing SKU');
-  if (!rows.length) return console.log(JSON.stringify({staged:0,review:0}));
-  const offers = await readNightCatalog(new SalesBoxClient(salesBox));
-  let staged = 0;
+  if (!rows.length && !browser) return console.log(JSON.stringify({staged:0,review:0}));
+  const offers = rows.length ? await readNightCatalog(new SalesBoxClient(salesBox)) : [];
+  const staged = [];
   for (const job of rows) {
     const item = checkPartnerPublication(job, offers);
-    if (item.status === 'staged') staged++;
+    if (item.status === 'staged') staged.push(item);
     console.log(JSON.stringify({
       auditOnly: Boolean(sku), storyId:job.provenance.storyId, status:item.status, reason:item.reason,
       sku:item.sku, salesBoxId:item.salesBoxId, baseKop:item.baseKop, priceKop:item.priceKop,
       getorder:item.channels?.getorder?.status, uklon:item.channels?.uklon?.status, loko:item.channels?.loko?.status
     }));
   }
-  console.log(JSON.stringify({checked: rows.length, staged, review:rows.length-staged, offers:offers.length}));
+  console.log(JSON.stringify({checked: rows.length, staged:staged.length, review:rows.length-staged.length,
+    offers:rows.length ? offers.length : undefined}));
+  if (browser) {
+    const {auditPartners} = await import('./partner-browser/audit.mjs');
+    const reports = await auditPartners(staged);
+    console.log(JSON.stringify({readOnly:true,reports}));
+    if (rows.length !== staged.length || Object.values(reports).some(r=>r.status!=='catalog-open' ||
+        r.results.some(i=>i.result!=='title-price-match'))) process.exitCode=2;
+  }
 }
 main().catch(()=>{console.error('Partner check incomplete. Verify configuration, SKU, queue and SalesBox access.');process.exitCode=1;});

@@ -9,6 +9,12 @@ fi
 umask 077
 work=$(mktemp -d /tmp/nouvel-check.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
+# NSS relies on SQLite, present in Nixpacks but outside its default linker path.
+if [[ -d /nix/store ]]; then
+  libs=(/nix/store/*-sqlite-*/lib/libsqlite3.so.0)
+  [[ ${#libs[@]} == 1 && -f "${libs[0]}" ]]
+  cp "${libs[0]}" "$work/libsqlite3.so.0"
+fi
 launcher=node_modules/@deepseek-ai/node-addon-landlock-run-linux-x64/bin/landlock-run
 "$launcher" --probe >/dev/null
 env -i PATH=/usr/bin:/bin HOME="$work" TMPDIR="$work" LANG=C.UTF-8 \

@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -22,9 +22,12 @@ async function start() {
   await inflate(join(bin,'al2023.tar.br'));
   setupLambdaEnvironment(join(tmpdir(),'al2023','lib'));
   const executablePath = await shell.executablePath();
+  // The bundled Fontconfig points at /tmp/fonts. Each launch has its own private temp root.
+  await writeFile(join(tmpdir(),'fonts','fonts.conf'),
+    `<fontconfig><dir>${tmpdir()}/fonts/fonts</dir><cachedir>${tmpdir()}/fonts-cache</cachedir></fontconfig>`);
   const browser = await chromium.launch({
     executablePath,headless:true,args:['--disable-gpu','--disable-webgl','--disable-dev-shm-usage'],
-    env:{HOME:tmpdir(),TMPDIR:tmpdir(),LANG:'C.UTF-8',LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH,
+    env:{HOME:tmpdir(),TMPDIR:tmpdir(),LANG:'C.UTF-8',LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH+':'+tmpdir(),
       FONTCONFIG_PATH:process.env.FONTCONFIG_PATH,PATH:'/usr/bin:/bin'}
   });
   try {
